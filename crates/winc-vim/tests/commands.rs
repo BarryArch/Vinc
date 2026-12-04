@@ -538,6 +538,45 @@ fn mappings_wait_for_more_keys_and_do_not_recurse() {
 }
 
 #[test]
+fn insert_escape_sequence_leaves_insert_only_after_both_keys() {
+    let mut s = Session::new("one\ntwo");
+    s.shared.set_insert_escape(notation::parse("jk"));
+    // 插入模式下先 `j`、后 `k`：退出插入模式，`j` 不留在文本里。
+    s.keys("ijk");
+    assert_eq!(
+        (s.text().as_str(), s.vim.mode()),
+        ("one\ntwo", Mode::Normal)
+    );
+    assert!(!s.vim.awaits_mapping());
+
+    // 单独的 `j` 在等待超时之后按原样留在文本里。
+    s.keys("ij");
+    assert!(s.vim.awaits_mapping());
+    s.vim.timeout(&mut s.shared, &mut s.host);
+    assert!(!s.vim.awaits_mapping());
+    s.keys("<Esc>");
+    assert_eq!(s.text(), "jone\ntwo");
+
+    // `j` 之后按下其他键：`j` 留下，新按键正常处理。
+    let mut s = Session::new("one\ntwo");
+    s.shared.set_insert_escape(notation::parse("jk"));
+    s.keys("ijx<Esc>");
+    assert_eq!(s.text(), "jxone\ntwo");
+
+    // 普通模式下 `j`、`k` 仍是两个移动，不触发退出。
+    let mut s = Session::new("one\ntwo");
+    s.shared.set_insert_escape(notation::parse("jk"));
+    s.keys("jk");
+    assert_eq!((s.caret(), s.vim.mode()), ((0, 0), Mode::Normal));
+
+    // 替换模式不受影响：`j`、`k` 覆盖字符而不是退出。
+    let mut s = Session::new("abcd");
+    s.shared.set_insert_escape(notation::parse("jk"));
+    s.keys("Rjk<Esc>");
+    assert_eq!(s.text(), "jkcd");
+}
+
+#[test]
 fn the_command_line_completes_names_options_and_paths() {
     let names = complete("so").unwrap();
     assert_eq!(

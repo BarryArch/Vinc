@@ -132,6 +132,8 @@ pub struct Shared {
     last_macro: Option<char>,
     /// 用户的映射。
     mappings: Vec<Mapping>,
+    /// 插入模式（不含替换模式）中退出插入模式的按键序列；为空表示关闭。
+    insert_escape: Vec<Key>,
     /// 最近一次按键中是否有命令失败；回放按键时据此中止。
     failed: bool,
 }

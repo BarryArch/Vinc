@@ -55,6 +55,8 @@ fn ctrl_keys_reach_vim_where_the_mode_defines_them() {
 #[test]
 fn application_commands_drop_the_unfinished_keys_first() {
     let (mut app, dir) = vim_app("vim-pending", "one\ntwo\n");
+    // 这里验证的是应用的命令与未完成按键的配合；删除不写系统剪贴板，才能看到复制的内容。
+    app.set_vim_clipboard(winc_config::VimClipboard::Register);
     // 等待动作时执行应用的复制：未完成的操作符取消，复制的是当前行。
     keys(&mut app, "d");
     assert!(app.run_action(Action::Copy));

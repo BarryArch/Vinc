@@ -6,7 +6,7 @@
 use super::{Shared, Vim};
 use crate::command::Mode;
 use crate::host::{AppCommand, Host, Input, Message};
-use crate::key::Key;
+use crate::key::{Key, Named};
 
 /// 映射的右侧。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,13 @@ impl Shared {
     pub fn set_mappings(&mut self, mappings: Vec<Mapping>) {
         self.mappings = mappings;
         self.mappings.retain(|mapping| !mapping.keys.is_empty());
+    }
+
+    /// 设置插入模式（不含替换模式）中退出插入模式的按键序列；空序列表示关闭。
+    ///
+    /// 例如 `jk`：在插入模式中先后按下这两个键时发送一次 `<Esc>`，单独按下时不改变原来的输入。
+    pub fn set_insert_escape(&mut self, keys: Vec<Key>) {
+        self.insert_escape = keys;
     }
 }
 
@@ -71,6 +78,9 @@ impl Vim {
             let starts = self.map_mode().is_some_and(|mode| {
                 let begins = |mapping: &Mapping| mapping.keys.first() == Some(&key);
                 (shared.mappings.iter()).any(|mapping| mapping.mode == mode && begins(mapping))
+                    || (mode == Mode::Insert
+                        && !self.is_replace()
+                        && shared.insert_escape.first() == Some(&key))
             });
             if !starts {
                 return self.key_raw(shared, host, key);
@@ -97,11 +107,22 @@ impl Vim {
                 continue;
             };
             let typed: Vec<Key> = self.mapped.iter().map(|(key, _)| *key).collect();
+            // 内置的插入模式退出序列（不含替换模式）也参与匹配；用户映射排在它后面，
+            // 同样长的用户映射优先。
+            let escape =
+                (mode == Mode::Insert && !self.is_replace() && !shared.insert_escape.is_empty())
+                    .then(|| Mapping {
+                        mode: Mode::Insert,
+                        keys: shared.insert_escape.clone(),
+                        to: Mapped::Keys(vec![Key::named(Named::Esc)]),
+                    });
             let of_mode = || {
-                shared
-                    .mappings
-                    .iter()
-                    .filter(|mapping| mapping.mode == mode)
+                escape.iter().chain(
+                    shared
+                        .mappings
+                        .iter()
+                        .filter(|mapping| mapping.mode == mode),
+                )
             };
             let longer = of_mode().any(|mapping| {
                 mapping.keys.len() > typed.len() && mapping.keys.starts_with(&typed)

@@ -610,6 +610,12 @@ fn the_clipboard_setting_decides_what_reaches_the_system_clipboard() {
     use crate::layout::{Setting, SettingControl};
     let (mut app, dir) = vim_app("vim-clipboard", "one\ntwo\n");
     assert_eq!(Setting::VimClipboard.control(), SettingControl::Choice);
+    // 默认与系统剪贴板同步：复制、删除都直接写入。
+    keys(&mut app, "yy");
+    assert_eq!(app.clipboard.copied.as_deref(), Some("one\n"));
+    // 只有 `"+`、`"*` 同步时不写。
+    app.set_vim_clipboard(winc_config::VimClipboard::Register);
+    app.clipboard.copied = None;
     keys(&mut app, "yy");
     assert_eq!(app.clipboard.copied, None);
     app.set_vim_clipboard(winc_config::VimClipboard::Yank);
@@ -775,6 +781,82 @@ fn mappings_come_from_the_configuration_and_time_out() {
     let wrap = app.config.word_wrap == Some(true);
     keys(&mut app, "gs");
     assert_eq!(app.config.word_wrap == Some(true), !wrap);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn insert_escape_sequence_is_enabled_by_default() {
+    let (mut app, dir) = vim_app("vim-jk", "one two\nthree\n");
+    // 插入模式下 `j`、`k` 依次按下时退出插入模式。
+    keys(&mut app, "ijk");
+    assert_eq!(
+        (app.vim_mode(), text(&app).as_str()),
+        (Some(Mode::Normal), "one two\nthree\n")
+    );
+    // 单独的 `j` 超时之后按原样留在文本里，不吞字。
+    app.config.vim_timeout_len = Some(0);
+    app.vim_apply_config();
+    keys(&mut app, "ij");
+    app.tick();
+    assert_eq!(
+        (app.vim_mode(), text(&app).as_str()),
+        (Some(Mode::Insert), "jone two\nthree\n")
+    );
+    keys(&mut app, "<Esc>");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_core_engine_can_edit_the_active_document() {
+    let (mut app, dir) = vim_app("vim-core", "one\ntwo\n");
+    let press = |app: &mut App, keys: &str| {
+        for key in vimcore::key::parse_key_sequence(keys) {
+            assert!(app.vim_core_press(key));
+        }
+    };
+    press(&mut app, "x");
+    assert_eq!(text(&app), "ne\ntwo\n");
+    press(&mut app, "iZ<Esc>");
+    assert_eq!(text(&app), "Zne\ntwo\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_core_engine_executes_ex_commands() {
+    let (mut app, dir) = vim_app("vim-core-ex", "one\ntwo\n");
+    app.vim_core_exec("s/one/ONE/");
+    assert_eq!(text(&app), "ONE\ntwo\n");
+    app.vim_core_exec("w");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("vim.txt")).unwrap(),
+        "ONE\ntwo\n"
+    );
+
+    // 需要应用执行的命令经宿主动作转交。
+    std::fs::write(dir.join("other.txt"), "other\n").unwrap();
+    app.vim_core_exec("e other.txt");
+    assert_eq!(text(&app), "other\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_core_engine_shares_the_system_clipboard() {
+    let (mut app, dir) = vim_app("vim-core-clip", "abc\n");
+    app.clipboard.copied = Some("X".to_owned());
+    for key in vimcore::key::parse_key_sequence("p") {
+        assert!(app.vim_core_press(key));
+    }
+    assert_eq!(text(&app), "aXbc\n");
+
+    for key in vimcore::key::parse_key_sequence("yy") {
+        assert!(app.vim_core_press(key));
+    }
+    assert!(
+        app.clipboard
+            .copied
+            .as_deref()
+            .is_some_and(|text| text.contains("aXbc"))
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

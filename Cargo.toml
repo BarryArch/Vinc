@@ -28,6 +28,10 @@ winc-app = { path = "crates/winc-app" }
 winc-typeset = { path = "crates/winc-typeset" }
 winc-vim = { path = "crates/winc-vim" }
 winc-watch = { path = "crates/winc-watch" }
+winc-vimcore = { path = "crates/winc-vimcore" }
+
+# 与主机无关的 Vim 引擎：模式、动作、操作符、文本对象、寄存器、搜索、标记、Ex 与宏。
+vimcore = "=0.6.0"
 
 # CPUI 的渲染层：文字整形、字形光栅化和 CPU 合成。
 cpui-render = "0.1.2"

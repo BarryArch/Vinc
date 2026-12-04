@@ -230,7 +230,8 @@ pub struct Config {
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。
     pub vim_enabled: Option<bool>,
-    /// Vim 模式下无名寄存器与系统剪贴板的同步方式；未设置时只有 `"+`、`"*` 使用系统剪贴板。
+    /// Vim 模式下无名寄存器与系统剪贴板的同步方式；未设置时无名寄存器与系统剪贴板同步，
+    /// 复制、删除直接写入系统剪贴板，粘贴直接读取系统剪贴板。
     pub vim_clipboard: Option<VimClipboard>,
     /// Vim 模式下查找是否忽略大小写，默认为否。
     pub vim_ignore_case: Option<bool>,
@@ -462,11 +463,11 @@ impl TerminalRightClick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VimClipboard {
     /// 只有 `"+`、`"*` 使用系统剪贴板。
-    #[default]
     Register,
     /// 复制时同时写入系统剪贴板。
     Yank,
     /// 无名寄存器与系统剪贴板同步。
+    #[default]
     Always,
 }
 
