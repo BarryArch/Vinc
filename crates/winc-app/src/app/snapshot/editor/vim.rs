@@ -415,6 +415,65 @@ fn searching_uses_the_prompt_previews_the_match_and_keeps_a_history() {
 }
 
 #[test]
+fn searching_uses_smart_case_by_default() {
+    let (mut app, dir) = vim_app("vim-search-smart", "x\nTARGET\ntarget\nALPHA\n");
+
+    // 全小写的模式忽略大小写：`target` 先匹配到大写的 `TARGET`。
+    keys(&mut app, "/");
+    app.edit_field(|field| field.insert("target"));
+    app.submit_prompt();
+    assert_eq!(head(&app), 2);
+
+    // 含大写字母的模式区分大小写：文本中没有逐字匹配的 `Target`。
+    keys(&mut app, "gg/");
+    app.edit_field(|field| field.insert("Target"));
+    app.submit_prompt();
+    assert_eq!(app.status.message.as_deref(), Some("未找到模式"));
+    assert_eq!(head(&app), 0);
+
+    // 大写模式仍能找到逐字匹配的 `ALPHA`。
+    keys(&mut app, "/");
+    app.edit_field(|field| field.insert("ALPHA"));
+    app.submit_prompt();
+    assert_eq!(head(&app), 16);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn substitute_commands_preview_before_running() {
+    let (mut app, dir) = vim_app("vim-substitute-preview", "one two two\nthree two\n");
+
+    // 输入 `:s/two/TWO/g` 时，替换结果先以临时编辑显示在文档中；`g` 替换当前行的每一处。
+    keys(&mut app, ":");
+    assert_eq!(app.focus, Focus::Prompt);
+    app.edit_field(|field| field.insert("s/two/TWO/g"));
+    paint(&mut app);
+    assert_eq!(text(&app), "one TWO TWO\nthree two\n");
+    assert!(app.editor.active().unwrap().in_provisional());
+
+    // 放弃输入：临时编辑撤回，文本恢复。
+    app.close_prompt();
+    app.focus = Focus::Editor;
+    app.vim_prompt_cancel();
+    assert_eq!(text(&app), "one two two\nthree two\n");
+    assert!(!app.editor.active().unwrap().in_provisional());
+
+    // `%s` 作用于整个文档；确认之后应用替换，只留下一个撤销单元。
+    keys(&mut app, ":");
+    app.edit_field(|field| field.insert("%s/two/TWO/g"));
+    paint(&mut app);
+    assert_eq!(text(&app), "one TWO TWO\nthree TWO\n");
+    app.submit_prompt();
+    assert_eq!(text(&app), "one TWO TWO\nthree TWO\n");
+    assert!(!app.editor.active().unwrap().in_provisional());
+    keys(&mut app, "u");
+    assert_eq!(text(&app), "one two two\nthree two\n");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn marks_follow_edits_and_jumps_use_the_position_history() {
     let body: String = (1..=40).map(|n| format!("line {n}\n")).collect();
     let (mut app, dir) = vim_app("vim-marks", &format!("first\n\nsecond\n{body}"));

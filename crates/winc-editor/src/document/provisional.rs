@@ -5,7 +5,7 @@
 use ropey::Rope;
 use winc_config::AutoPairs;
 use winc_core::edit::Transaction;
-use winc_core::{Lines, Selection};
+use winc_core::{Change, Lines, Selection};
 
 use crate::editing::folding::Tracked;
 use crate::{Command, Document};
@@ -30,6 +30,19 @@ impl Document {
         self.history.set_provisional_editing(true);
         self.execute_with_auto_pairs(command, page_lines, tab_width, auto_pairs);
         self.history.set_provisional_editing(false);
+    }
+
+    /// 作为临时编辑自身的修改应用 `changes`，参数同 [`Document::apply_changes`]。
+    pub fn apply_changes_provisional(
+        &mut self,
+        changes: Vec<Change>,
+        before: usize,
+        after: usize,
+    ) -> bool {
+        self.history.set_provisional_editing(true);
+        let applied = self.apply_changes(changes, before, after);
+        self.history.set_provisional_editing(false);
+        applied
     }
 
     /// 是否处于临时编辑中。重新读取磁盘文件会清空撤销记录，临时编辑随之结束。

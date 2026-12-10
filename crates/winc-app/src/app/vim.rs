@@ -60,8 +60,12 @@ pub(crate) struct VimState {
     pattern: Option<(Query, ModalPattern)>,
     /// 是否高亮最近一次查找的匹配。
     highlight: bool,
-    /// 查找输入框中最近一次用于即时跳转的文本。
+    /// 查找输入框或命令行中最近一次用于即时预览的文本。
     previewed: Option<String>,
+    /// `:s` 预览是否以临时编辑应用到了文档中。
+    preview_active: bool,
+    /// `:s` 预览开始前的文档选区；每次重新预览之前恢复，确认或放弃后清除。
+    preview_selection: Option<Selection>,
     /// 命令行输入条中进行中的历史翻阅与补全。
     line: command::Line,
     /// 映射等待后续按键超时的时刻。
@@ -254,8 +258,10 @@ impl App {
                 VimClipboard::Yank => Clipboard::Yank,
                 VimClipboard::Always => Clipboard::Always,
             };
-            shared.ignore_case = self.config.vim_ignore_case == Some(true);
-            shared.smart_case = self.config.vim_smart_case == Some(true);
+            // 查找默认使用 smart case：模式全为小写时忽略大小写，含大写字母时区分大小写。
+            // 配置文件中的 `vim.ignoreCase`、`vim.smartCase` 可以改写默认值。
+            shared.ignore_case = self.config.vim_ignore_case.unwrap_or(true);
+            shared.smart_case = self.config.vim_smart_case.unwrap_or(true);
             shared.set_mappings(self.vim_mappings());
             // 插入模式（不含替换模式）中依次按下 `j`、`k` 退出插入模式；超时或按下其他键时
             // `j` 按原样留在文本里。
@@ -482,6 +488,7 @@ impl App {
 
     /// 在文档 `doc` 上回到普通模式并结束未完成的撤销分组；文档已不存在时只丢弃状态。
     fn vim_leave(&mut self, state: &mut VimState) {
+        self.vim_end_substitute_preview(state);
         let view = self.vim_view();
         let clip = Clip(&mut self.clipboard);
         let documents = &mut self.editor.documents;
@@ -499,6 +506,7 @@ impl App {
                     pattern: &mut state.pattern,
                     deferred: Vec::new(),
                     preview: None,
+                    provisional: false,
                 };
                 state.vim.reset(&mut host);
             }
@@ -560,6 +568,7 @@ impl App {
             pattern: &mut state.pattern,
             deferred: Vec::new(),
             preview,
+            provisional: false,
         };
         let result = f(&mut state.vim, &mut shared(), &mut host);
         state.seen = Some((host.doc.selection, host.doc.revision));
@@ -581,6 +590,68 @@ impl App {
             None => self.vim_document(),
         };
         doc.map(|doc| (doc.selection, doc.revision))
+    }
+
+    /// 结束 `:s` 预览：撤回临时编辑，恢复替换之前的文本与选区。
+    fn vim_end_substitute_preview(&mut self, state: &mut VimState) {
+        if !state.preview_active {
+            return;
+        }
+        state.preview_active = false;
+        let index = state
+            .doc
+            .and_then(|id| self.editor.index_of(id))
+            .or(self.editor.active);
+        let doc = index.and_then(|index| self.editor.documents.get_mut(index));
+        if let Some(doc) = doc {
+            let intact = doc.in_provisional();
+            if intact {
+                doc.end_provisional();
+            }
+            if let Some(selection) = state.preview_selection.take()
+                && intact
+            {
+                doc.selection = selection.clamped(doc.text().end_pos());
+                doc.goal_cell = None;
+            }
+        }
+        state.seen = None;
+    }
+
+    /// 按命令行 `text` 更新 `:s` 预览：撤回上一次预览，把新的替换结果以临时编辑应用到文档。
+    fn vim_preview_substitute(&mut self, state: &mut VimState, text: &str) {
+        let candidate = Vim::previews_substitute(text);
+        if !state.preview_active && !candidate {
+            return;
+        }
+        self.vim_end_substitute_preview(state);
+        // 只读一侧的副本不预览：替换预览作用在可编辑的文档上。
+        if !candidate || state.side.is_some() {
+            return;
+        }
+        let Some(index) = self.vim_target() else {
+            return;
+        };
+        let Some(selection) = self.editor.documents.get(index).map(|doc| doc.selection) else {
+            return;
+        };
+        state.preview_selection = Some(selection);
+        let result = self.vim_with(state, |vim, shared, host| {
+            host.provisional = true;
+            host.doc.begin_provisional();
+            let before = host.doc.revision;
+            let count = vim.prompt_substitute_preview(shared, host, text);
+            let changed = count.is_some() && host.doc.revision != before;
+            if !changed {
+                host.doc.end_provisional();
+            }
+            changed
+        });
+        if result.map(|(changed, _, _)| changed) == Some(true) {
+            state.preview_active = true;
+        } else {
+            state.preview_selection = None;
+        }
     }
 
     /// 使 Vim 层的状态与当前文档一致：切换文档时回到普通模式；选区或文本被 Vim 层之外的操作
@@ -611,7 +682,8 @@ impl App {
         if state.marked != active && self.vim_attach_marks() {
             state.marked = active;
         }
-        // 查找模式的输入条：输入的文本变化时即时跳转；输入条被其他操作关闭时放弃输入。
+        // 查找与命令行的输入条：输入的文本变化时即时跳转或预览替换；输入条被其他操作
+        // 关闭时放弃输入。
         let prompting = self.vim_prompt_open() && self.focus == Focus::Prompt;
         if state.vim.prompt().is_some() {
             if prompting {
@@ -633,9 +705,14 @@ impl App {
                     }
                     state.previewed = text;
                     self.vim_show_caret(in_side);
+                } else if !searching && state.previewed != text {
+                    let typed = text.clone().unwrap_or_default();
+                    self.vim_preview_substitute(&mut state, &typed);
+                    state.previewed = text;
                 }
             } else {
                 // 输入条被其他操作关闭：放弃输入，光标留在当前的位置。
+                self.vim_end_substitute_preview(&mut state);
                 state.vim.prompt_abandon();
                 state.previewed = None;
             }
@@ -750,6 +827,8 @@ impl App {
         let Some(mut state) = self.vim.take() else {
             return;
         };
+        // 确认时先撤回预览，再在原来的文本上执行命令。
+        self.vim_end_substitute_preview(&mut state);
         let lines = (self.editor.active()).map_or(0, |doc| doc.text().line_count());
         let result = self.vim_with(&mut state, |vim, shared, host| {
             vim.prompt_submit(shared, host, text);
@@ -772,6 +851,7 @@ impl App {
         let Some(mut state) = self.vim.take() else {
             return;
         };
+        self.vim_end_substitute_preview(&mut state);
         let searching = matches!(state.vim.prompt(), Some(Prompt::Search { .. }));
         self.vim_with(&mut state, |vim, _, host| vim.prompt_cancel(host));
         state.previewed = None;

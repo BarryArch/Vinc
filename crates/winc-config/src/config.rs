@@ -233,9 +233,10 @@ pub struct Config {
     /// Vim 模式下无名寄存器与系统剪贴板的同步方式；未设置时无名寄存器与系统剪贴板同步，
     /// 复制、删除直接写入系统剪贴板，粘贴直接读取系统剪贴板。
     pub vim_clipboard: Option<VimClipboard>,
-    /// Vim 模式下查找是否忽略大小写，默认为否。
+    /// Vim 模式下查找是否忽略大小写；未设置时忽略大小写。
     pub vim_ignore_case: Option<bool>,
-    /// Vim 模式下忽略大小写时，模式中有大写字母是否改为区分大小写，默认为否。
+    /// Vim 模式下忽略大小写时，模式中有大写字母是否改为区分大小写；未设置时开启，
+    /// 即默认使用 smart case。
     pub vim_smart_case: Option<bool>,
     /// Vim 模式下光标与窗口上下边缘之间保留的行数，默认为 0。
     ///

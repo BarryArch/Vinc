@@ -92,6 +92,8 @@ pub(super) struct DocHost<'a> {
     pub(super) deferred: Vec<Deferred>,
     /// 在可编辑的 Markdown 预览中时为预览的排版，显示行与滚动按排版计算。
     pub(super) preview: Option<PreviewView<'a>>,
+    /// 修改作为文档中临时编辑自身上报，供替换预览使用。
+    pub(super) provisional: bool,
 }
 
 /// 返回文档 `doc` 在可以容纳 `rows` 个显示行的窗口中，光标可以停留的文本行。
@@ -172,7 +174,11 @@ impl Host for DocHost<'_> {
     }
 
     fn apply(&mut self, changes: Vec<Change>, before: usize, after: usize) -> bool {
-        self.doc.apply_changes(changes, before, after)
+        if self.provisional {
+            self.doc.apply_changes_provisional(changes, before, after)
+        } else {
+            self.doc.apply_changes(changes, before, after)
+        }
     }
 
     fn input(&mut self, input: &Input) {

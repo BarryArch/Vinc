@@ -9,7 +9,7 @@ use winc_core::{Change, Lines, Selection};
 
 use super::ex::Span;
 use super::{Failed, Shared, Vim};
-use crate::ex;
+use crate::ex::{self, Address, Base};
 use crate::host::{Host, Message, Query};
 use crate::key::{Code, Key, Named};
 use crate::operator;
@@ -485,6 +485,151 @@ impl Vim {
             self.command_line(shared, host, "s");
         }
     }
+
+    /// 命令行 `text` 是否为替换命令（`:s`、`:&`），供应用决定是否预览。
+    pub fn previews_substitute(text: &str) -> bool {
+        matches!(
+            ex::parse(text).map(|line| line.cmd),
+            Ok(ex::Cmd::Substitute | ex::Cmd::RepeatSubstitute)
+        )
+    }
+
+    /// 把命令行 `text` 的替换结果以临时修改应用到 `host`，返回替换的处数。
+    ///
+    /// 由应用在临时编辑中调用，确认或放弃时撤回修改。范围只支持当前行、`$`、数字、`.` 与
+    /// 偏移；`n` 标志只统计处数，不修改文本。
+    pub fn prompt_substitute_preview(
+        &mut self,
+        shared: &Shared,
+        host: &mut impl Host,
+        text: &str,
+    ) -> Option<usize> {
+        let line = ex::parse(text).ok()?;
+        let repeat = match line.cmd {
+            ex::Cmd::Substitute => false,
+            ex::Cmd::RepeatSubstitute => true,
+            _ => return None,
+        };
+        let (given, tail) = if repeat {
+            (None, line.args)
+        } else {
+            split(line.args)
+        };
+        let previous = shared.substitute.as_ref();
+        if given.is_none() && previous.is_none() {
+            return None;
+        }
+        let (flags, count, _next) = shared.substitute_flags(tail)?;
+        let (pattern, replacement) = match (given, previous) {
+            (Some((pattern, replacement)), _) => {
+                let last = previous.map_or("", |last| last.replacement.as_str());
+                let pattern = if pattern.is_empty() {
+                    shared.search_pattern()?.to_owned()
+                } else {
+                    pattern
+                };
+                (pattern, with_previous(&replacement, last))
+            }
+            (None, Some(last)) => {
+                let pattern = if flags.searched {
+                    shared.search_pattern()?.to_owned()
+                } else {
+                    last.pattern.clone()
+                };
+                (pattern, last.replacement.clone())
+            }
+            (None, None) => return None,
+        };
+        if replacement.starts_with("\\=") {
+            return None;
+        }
+        let ignore_case = flags.ignore_case.unwrap_or(shared.ignore_case);
+        let smart = shared.smart_case && flags.ignore_case.is_none();
+        let query = pattern::translate(&pattern, ignore_case, smart).ok()?;
+        let span = self.preview_span(host, &line.addresses)?;
+        let (first, last) = span.lines();
+        let (first, last) = match count {
+            Some(count) => {
+                let end = last.saturating_add(count - 1);
+                (last, end.min(text::last_line(host.text())))
+            }
+            None => (first, last),
+        };
+        let (hits, _lines) = find_hits(host, &query, &replacement, first, last, flags.global)?;
+        if flags.count_only || hits.is_empty() {
+            return Some(hits.len());
+        }
+        let caret = self.caret(host);
+        let changes = hit_changes(host.text(), &hits);
+        if !host.apply(changes, caret, caret) {
+            return None;
+        }
+        Some(hits.len())
+    }
+
+    /// 求值 `:s` 范围中的地址；只支持当前行、`$`、数字与偏移，其余返回 `None`。
+    fn preview_span(&self, host: &impl Host, addresses: &[Address]) -> Option<Span> {
+        let text = host.text();
+        if addresses.is_empty() {
+            let line = text::line_of(text, self.caret(host)) + 1;
+            return Some(Span {
+                first: line,
+                last: line,
+                given: 0,
+            });
+        }
+        let last_line = text::last_line(text) + 1;
+        let mut current = text::line_of(text, self.caret(host)) + 1;
+        let mut values = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            let base = match address.base {
+                Base::Current => current,
+                Base::Last => last_line,
+                Base::Number(number) => number,
+                Base::Mark(name) => {
+                    let name = if name == '`' { '\'' } else { name };
+                    text::line_of(text, host.mark(name)?) + 1
+                }
+                _ => return None,
+            };
+            let value = isize::try_from(base).ok()?.checked_add(address.offset)?;
+            let value = usize::try_from(value).ok()?;
+            if value > last_line {
+                return None;
+            }
+            if address.moves {
+                current = value.max(1);
+            }
+            values.push(value);
+        }
+        match values.as_slice() {
+            [] => None,
+            [only] => Some(Span {
+                first: *only,
+                last: *only,
+                given: 1,
+            }),
+            [.., first, last] if first > last => None,
+            [.., first, last] => Some(Span {
+                first: *first,
+                last: *last,
+                given: 2,
+            }),
+        }
+    }
+}
+
+/// 把各处匹配变成按位置从后往前的修改，供 [`Host::apply`] 一次应用。
+fn hit_changes<L: Lines>(text: &L, hits: &[Hit]) -> Vec<Change> {
+    let mut changes: Vec<Change> = (hits.iter())
+        .map(|hit| Change {
+            start: hit.start,
+            removed: text.substring(hit.start, hit.end),
+            inserted: hit.text.clone(),
+        })
+        .collect();
+    changes.reverse();
+    changes
 }
 
 /// 模式是否可以匹配换行。
