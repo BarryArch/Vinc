@@ -195,6 +195,9 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
   !insertmacro ${Action} PM code
   !insertmacro ${Action} POD code
   !insertmacro ${Action} PODSPEC code
+  !insertmacro ${Action} PRF code
+  !insertmacro ${Action} PRI code
+  !insertmacro ${Action} PRO code
   !insertmacro ${Action} PROPERTIES config
   !insertmacro ${Action} PROPS markup
   !insertmacro ${Action} PROTO code

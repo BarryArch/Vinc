@@ -38,6 +38,7 @@ powershell
 batch
 dockerfile
 makefile
+qmake
 cmake
 hcl
 protobuf
