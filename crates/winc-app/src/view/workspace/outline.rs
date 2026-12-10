@@ -93,6 +93,45 @@ pub(in crate::view) fn draw_outline(app: &mut App, frame: &mut Frame<'_>) {
         p.text_muted,
         clip,
     );
+    let title_end = band.x + TITLE + frame.measure(Font::ui(size), title);
+    let right = fold.map_or(band.right(), |button| button.x - 8.0);
+    let filter_rect = Rect::new(
+        title_end + 12.0,
+        band.y + (band.h - 20.0) / 2.0,
+        (right - title_end - 12.0).max(0.0),
+        20.0,
+    );
+    if filter_rect.w > 48.0 {
+        let focused = app.focus == Focus::OutlineFilter;
+        crate::view::field_box(
+            app,
+            frame,
+            filter_rect,
+            app.palette.sidebar_bg,
+            focused,
+            false,
+        );
+        let area = Rect::new(
+            filter_rect.x + 8.0,
+            filter_rect.y,
+            (filter_rect.w - 16.0).max(0.0),
+            filter_rect.h,
+        );
+        let mut field = std::mem::take(&mut app.panels.outline.filter);
+        let caret = crate::view::fields::draw_bar_field(
+            app,
+            frame,
+            area,
+            &mut field,
+            t!("workspace-outline-filter"),
+            focused,
+        );
+        app.panels.outline.filter = field;
+        hits.push((filter_rect, OutlineTarget::Filter));
+        if focused && let Some(caret) = caret {
+            app.ime.cursor = Some(caret);
+        }
+    }
     hits.push((band, OutlineTarget::Header));
 
     let list = app.outline_list();

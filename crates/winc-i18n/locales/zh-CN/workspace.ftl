@@ -27,6 +27,7 @@ workspace-tree-tool-locate = 定位当前文件
 workspace-sidebar-files = 文件
 workspace-sidebar-search = 搜索
 workspace-outline-title = 大纲
+workspace-outline-filter = 筛选符号
 workspace-outline-tool-expand-all = 全部展开
 workspace-outline-tool-collapse-all = 全部折叠
 workspace-outline-off = 大纲已在设置中关闭

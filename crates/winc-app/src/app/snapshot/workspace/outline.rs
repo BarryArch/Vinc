@@ -211,3 +211,30 @@ fn edits_refresh_the_outline_after_a_pause() {
     assert_eq!(app.panels.outline.items[0].name, "first");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_outline_filter_keeps_matches_and_their_parents() {
+    let (mut app, dir) = outline_app("outline-filter", false);
+    assert_eq!(row_names(&app).len(), 5);
+
+    app.focus = Focus::OutlineFilter;
+    app.edit_field(|field| field.insert("parent"));
+    paint(&mut app);
+    assert_eq!(row_names(&app), ["Path", "parent"]);
+
+    app.edit_field(|field| {
+        field.set_text("load");
+        true
+    });
+    paint(&mut app);
+    assert_eq!(row_names(&app), ["load_config"]);
+
+    app.edit_field(|field| {
+        field.set_text("");
+        true
+    });
+    paint(&mut app);
+    assert_eq!(row_names(&app).len(), 5);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

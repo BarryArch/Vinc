@@ -490,6 +490,8 @@ pub enum Focus {
     CommitList,
     /// 文件视图底部大纲的符号列表。
     Outline,
+    /// 大纲标题行中的筛选框。
+    OutlineFilter,
     /// 日志标签标题栏的筛选输入框。
     LogFilter,
     /// Git 面板中的日志（面板模式下日志获得焦点时）。

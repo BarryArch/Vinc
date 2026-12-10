@@ -49,6 +49,8 @@ pub enum OutlineTarget {
     Header,
     /// 标题行右端的「全部展开」「全部折叠」。
     FoldAll,
+    /// 标题行中的筛选框。
+    Filter,
 }
 
 /// 一个符号的下级正在展开或收起：下级的行从它下面逐渐露出（或逐渐收回），再下面的行随之移动，
@@ -132,6 +134,8 @@ pub struct OutlineState {
     paths: Vec<String>,
     /// 没有符号时的原因；有符号时为 `None`。
     pub empty: Option<OutlineEmpty>,
+    /// 标题行中的筛选框：只显示名字含其中文字的符号及其上级。
+    pub filter: crate::field::TextField,
     /// 各文档中已收起的符号的路径（见 [`symbol_paths`]）。
     ///
     /// 按名字而不按行号记录，编辑使符号移动位置后仍保持收起。文件首次列出符号时从目录的现场
@@ -163,6 +167,7 @@ impl Default for OutlineState {
             items: Vec::new(),
             paths: Vec::new(),
             empty: Some(OutlineEmpty::NoFile),
+            filter: crate::field::TextField::default(),
             collapsed: HashMap::new(),
             shown_doc: None,
             scroll: 0.0,
@@ -249,6 +254,32 @@ pub(crate) fn has_children(items: &[Symbol], i: usize) -> bool {
     items
         .get(i + 1)
         .is_some_and(|next| Some(next.depth) > depth)
+}
+
+/// 返回筛选之后的各行：名字或路径含 `needle`（小写）的符号，以及它们的各级上级。
+fn filtered_outline_rows(items: &[Symbol], paths: &[String], needle: &str) -> Vec<usize> {
+    let mut keep = vec![false; items.len()];
+    for (i, symbol) in items.iter().enumerate() {
+        let matches = symbol.name.to_lowercase().contains(needle)
+            || paths
+                .get(i)
+                .is_some_and(|path| path.to_lowercase().contains(needle));
+        if !matches {
+            continue;
+        }
+        keep[i] = true;
+        let mut depth = symbol.depth;
+        for j in (0..i).rev() {
+            if items[j].depth < depth {
+                keep[j] = true;
+                depth = items[j].depth;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    (0..items.len()).filter(|&i| keep[i]).collect()
 }
 
 impl App {
@@ -612,6 +643,14 @@ impl App {
 
     /// 绘制时的各行：下级正在展开或收起时，按展开后的样子排列，并给出动画中的那一段。
     pub(crate) fn outline_layout(&self) -> OutlineLayout {
+        if !self.panels.outline.filter.text().is_empty() {
+            return OutlineLayout {
+                rows: self.outline_rows(),
+                block: None,
+                hidden: 0.0,
+                turning: None,
+            };
+        }
         let Some(fold) = self
             .panels
             .outline
@@ -648,6 +687,10 @@ impl App {
     /// 列出的各行，`opening` 指定的符号按展开着处理（它的下级正在收起时仍要绘制）。
     fn outline_rows_opening(&self, opening: Option<usize>) -> Vec<usize> {
         let o = &self.panels.outline;
+        let query = o.filter.text().to_lowercase();
+        if !query.is_empty() {
+            return filtered_outline_rows(&o.items, &o.paths, &query);
+        }
         let mut rows = Vec::with_capacity(o.items.len());
         // 正在隐藏的下级：收起的符号的层级，比它深的符号不列出。
         let mut hidden_below: Option<usize> = None;
@@ -666,6 +709,9 @@ impl App {
 
     /// 第 `i` 个符号是否已收起。
     pub(crate) fn outline_collapsed(&self, i: usize) -> bool {
+        if !self.panels.outline.filter.text().is_empty() {
+            return false;
+        }
         self.path_collapsed(i)
     }
 
@@ -827,12 +873,30 @@ impl App {
             }
             OutlineTarget::Header => self.toggle_outline_section(),
             OutlineTarget::FoldAll => self.fold_all_outline(),
+            OutlineTarget::Filter => {
+                self.focus = Focus::OutlineFilter;
+                let end = self.panels.outline.filter.text().len();
+                self.panels.outline.filter.set_caret(end, false);
+                self.request_redraw();
+            }
         }
     }
 
     /// 焦点在大纲上时按下 `key`：上下键在行之间移动，左键收起或移到上级，右键展开或移到第一个
     /// 下级，回车跳转，`Esc` 把焦点还给编辑区。
     pub(in crate::app) fn outline_key(&mut self, key: &Key) {
+        // 直接打字即开始筛选：焦点移到标题行的筛选框，这个字写进去。
+        if let Key::Character(text) = key
+            && !text.is_empty()
+        {
+            self.focus = Focus::OutlineFilter;
+            let text = text.clone();
+            self.edit_field(|field| {
+                field.set_caret(field.text().len(), false);
+                field.insert(&text)
+            });
+            return;
+        }
         let rows = self.outline_rows();
         let Some(at) = self.outline_highlight(&rows) else {
             if matches!(key, Key::Named(NamedKey::Escape)) {
@@ -881,6 +945,39 @@ impl App {
                 self.scroll_outline_to(row);
             }
             self.request_redraw();
+        }
+    }
+
+    /// 大纲筛选框的文字变化：回到列表顶部并重新绘制。
+    pub(in crate::app) fn outline_filter_changed(&mut self) {
+        self.panels.outline.selected = None;
+        self.panels.outline.scroll = 0.0;
+        self.panels.outline.fold = None;
+        self.request_redraw();
+    }
+
+    /// 大纲筛选框中的按键：`Esc` 清空并回到符号列表，`↩` 回到符号列表，其余交给输入框。
+    pub(in crate::app) fn on_key_outline_filter(
+        &mut self,
+        event: &winit::event::KeyEvent,
+        base: &str,
+        cmd: bool,
+    ) {
+        match &event.logical_key {
+            Key::Named(NamedKey::Escape) => {
+                self.edit_field(|field| {
+                    if field.text().is_empty() {
+                        false
+                    } else {
+                        field.set_text("");
+                        true
+                    }
+                });
+                self.focus = Focus::Outline;
+                self.request_redraw();
+            }
+            Key::Named(NamedKey::Enter) => self.focus = Focus::Outline,
+            _ => self.on_key_field(event, base, cmd),
         }
     }
 }
