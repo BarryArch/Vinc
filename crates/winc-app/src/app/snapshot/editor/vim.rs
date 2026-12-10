@@ -807,60 +807,6 @@ fn insert_escape_sequence_is_enabled_by_default() {
 }
 
 #[test]
-fn the_core_engine_can_edit_the_active_document() {
-    let (mut app, dir) = vim_app("vim-core", "one\ntwo\n");
-    let press = |app: &mut App, keys: &str| {
-        for key in vimcore::key::parse_key_sequence(keys) {
-            assert!(app.vim_core_press(key));
-        }
-    };
-    press(&mut app, "x");
-    assert_eq!(text(&app), "ne\ntwo\n");
-    press(&mut app, "iZ<Esc>");
-    assert_eq!(text(&app), "Zne\ntwo\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_core_engine_executes_ex_commands() {
-    let (mut app, dir) = vim_app("vim-core-ex", "one\ntwo\n");
-    app.vim_core_exec("s/one/ONE/");
-    assert_eq!(text(&app), "ONE\ntwo\n");
-    app.vim_core_exec("w");
-    assert_eq!(
-        std::fs::read_to_string(dir.join("vim.txt")).unwrap(),
-        "ONE\ntwo\n"
-    );
-
-    // 需要应用执行的命令经宿主动作转交。
-    std::fs::write(dir.join("other.txt"), "other\n").unwrap();
-    app.vim_core_exec("e other.txt");
-    assert_eq!(text(&app), "other\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_core_engine_shares_the_system_clipboard() {
-    let (mut app, dir) = vim_app("vim-core-clip", "abc\n");
-    app.clipboard.copied = Some("X".to_owned());
-    for key in vimcore::key::parse_key_sequence("p") {
-        assert!(app.vim_core_press(key));
-    }
-    assert_eq!(text(&app), "aXbc\n");
-
-    for key in vimcore::key::parse_key_sequence("yy") {
-        assert!(app.vim_core_press(key));
-    }
-    assert!(
-        app.clipboard
-            .copied
-            .as_deref()
-            .is_some_and(|text| text.contains("aXbc"))
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn vim_config_applies_at_startup_without_toggling() {
     use winc_config::{VimClipboard, VimMapMode, VimMapping};
 

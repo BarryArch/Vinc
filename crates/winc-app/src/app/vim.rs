@@ -3,11 +3,7 @@
 //! Vim 模式关闭时 [`App::vim`] 为 `None`，按键路径上只多这一次判断，不创建任何状态。寄存器、
 //! 上一次修改等各窗口共用的状态保存在进程内的 [`shared`] 中，首次使用时创建。
 
-#[allow(dead_code)]
-mod buffer;
 mod command;
-#[allow(dead_code)]
-mod engine;
 mod host;
 mod keys;
 mod preview;
@@ -55,8 +51,6 @@ fn shared() -> MutexGuard<'static, Shared> {
 pub(crate) struct VimState {
     /// 模式、未完成的按键等。
     vim: Vim,
-    /// `vimcore` 引擎；迁移期间与旧引擎并存，尚未接管主路径。
-    core: winc_vimcore::document::Engine,
     /// 状态所属的文档；切换文档时回到普通模式。
     doc: Option<DocumentId>,
     /// Vim 层最近一次处理或核对之后该文档的选区与版本号；与当前的不同时说明选区或文本被
@@ -723,120 +717,6 @@ impl App {
             self.request_redraw();
         }
         handled
-    }
-
-    /// 返回 `vimcore` 引擎所需的视口与编辑参数。
-    fn core_view(&self) -> winc_vimcore::document::View {
-        let view = self.vim_view();
-        winc_vimcore::document::View {
-            first_line: view.visible.start,
-            last_line: view.visible.end.saturating_sub(1),
-            page_lines: view.page,
-            tab_width: view.tab_width,
-        }
-    }
-
-    /// 把按键交给 `vimcore` 引擎，返回是否已处理。
-    ///
-    /// 迁移期间的并行入口：把活动文档临时移入共享文档，交给引擎后取回。尚未接入主路径。
-    #[allow(dead_code)]
-    pub(in crate::app) fn vim_core_press(&mut self, key: vimcore::Key) -> bool {
-        if !self.vim_applies() {
-            return false;
-        }
-        let Some(index) = self.vim_target() else {
-            return false;
-        };
-        let view = self.core_view();
-        let clipboard = self.clipboard.text();
-        let Some(mut state) = self.vim.take() else {
-            return false;
-        };
-        state.core.set_view(view);
-        state.core.set_clipboard(clipboard.clone());
-        let Some(doc) = self.editor.documents.get_mut(index) else {
-            self.vim = Some(state);
-            return false;
-        };
-        let result = state.core.press(doc, key);
-        let updated = state.core.clipboard();
-        self.vim = Some(state);
-        if updated != clipboard
-            && let Some(text) = updated
-        {
-            let linewise = text.ends_with('\n');
-            self.clipboard.set_text(text, linewise);
-        }
-        result == vimcore::KeyResult::Consumed
-    }
-
-    /// 在命令行之外用 `vimcore` 执行一行 Ex 命令，并执行它交给应用的动作。
-    #[allow(dead_code)]
-    pub(in crate::app) fn vim_core_exec(&mut self, line: &str) {
-        let Some(index) = self.vim_target() else {
-            return;
-        };
-        let clipboard = self.clipboard.text();
-        let Some(mut state) = self.vim.take() else {
-            return;
-        };
-        state.core.set_clipboard(clipboard.clone());
-        let Some(doc) = self.editor.documents.get_mut(index) else {
-            self.vim = Some(state);
-            return;
-        };
-        state.core.exec_ex(doc, line);
-        let actions = state.core.take_actions();
-        let updated = state.core.clipboard();
-        self.vim = Some(state);
-        if updated != clipboard
-            && let Some(text) = updated
-        {
-            let linewise = text.ends_with('\n');
-            self.clipboard.set_text(text, linewise);
-        }
-        for action in actions {
-            self.vim_core_run_action(action);
-        }
-    }
-
-    /// 执行 `vimcore` 请求的宿主动作。
-    fn vim_core_run_action(&mut self, action: winc_vimcore::document::HostAction) {
-        use winc_vim::AppCommand;
-        use winc_vimcore::document::HostAction;
-        let command = match action {
-            HostAction::Save => AppCommand::Write {
-                path: None,
-                force: false,
-            },
-            HostAction::Close { forced } => AppCommand::Quit {
-                write: false,
-                force: forced,
-            },
-            HostAction::CycleBuffer { forward } => {
-                AppCommand::BufferStep(if forward { 1 } else { -1 })
-            }
-            HostAction::FirstBuffer => AppCommand::BufferNumber(1),
-            HostAction::LastBuffer => AppCommand::BufferNumber(self.editor.tab_count()),
-            HostAction::Dispatch { id } => {
-                if let Some(path) = id.strip_prefix("edit ") {
-                    AppCommand::Edit {
-                        path: Some(path.to_owned()),
-                        force: false,
-                    }
-                } else if id == "edit" {
-                    AppCommand::Edit {
-                        path: None,
-                        force: false,
-                    }
-                } else if let Some(name) = id.strip_prefix("buffer ") {
-                    AppCommand::BufferName(name.to_owned())
-                } else {
-                    AppCommand::Run(id)
-                }
-            }
-        };
-        self.vim_run_app(command);
     }
 
     /// 把按键 `key` 交给 Vim 层，返回是否已处理；不适用于当前文档时返回假。
