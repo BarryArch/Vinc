@@ -474,3 +474,14 @@ fn the_window_frame_is_noted_once_resizing_settles() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn clangd_diagnostics_switch_writes_the_config() {
+    let dir = search_folder("clangd-diagnostics");
+    let mut app = app_with(&dir, false);
+    assert!(app.switch_on(Setting::LspClangdDiagnostics));
+    app.settings_toggle(Setting::LspClangdDiagnostics);
+    assert!(!app.switch_on(Setting::LspClangdDiagnostics));
+    assert_eq!(app.config.lsp_clangd_diagnostics, Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}

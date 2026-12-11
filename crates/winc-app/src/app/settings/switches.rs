@@ -9,6 +9,7 @@ impl App {
             Setting::FormatOnSave => self.config.format_on_save == Some(true),
             Setting::FixOnSave => self.config.fix_on_save == Some(true),
             Setting::LspAutoStart => self.config.lsp_auto_start == Some(true),
+            Setting::LspClangdDiagnostics => self.config.lsp_clangd_diagnostics != Some(false),
             Setting::HotExit => self.config.hot_exit != Some(false),
             Setting::ConfirmClose => self.config.confirm_close == Some(true),
             Setting::QuitOnLastWindowClose => self.config.quit_on_last_window_close == Some(true),
@@ -112,6 +113,12 @@ impl App {
                 self.config.lsp_auto_start = Some(on);
                 if on {
                     self.auto_start_lsp();
+                }
+            }
+            Setting::LspClangdDiagnostics => {
+                self.config.lsp_clangd_diagnostics = Some(on);
+                if !on {
+                    self.clear_clangd_diagnostics();
                 }
             }
             Setting::HotExit => self.config.hot_exit = Some(on),

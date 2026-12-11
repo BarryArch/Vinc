@@ -232,6 +232,8 @@ pub enum Setting {
     FormatCommand(&'static str),
     /// 为所有项目直接启动语言服务器，不再询问。
     LspAutoStart,
+    /// 显示 clangd 的静态检查标记。
+    LspClangdDiagnostics,
     /// 某种语言（语言 id）的语言服务器命令。
     LspCommand(&'static str),
     /// 语言服务器一组下面的「添加语言…」。
@@ -483,6 +485,7 @@ impl Setting {
             S::SystemProxy => "network.systemProxy",
             S::FormatOnSave => "format.onSave",
             S::LspAutoStart => "lsp.autoStart",
+            S::LspClangdDiagnostics => "lsp.clangdDiagnostics",
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
@@ -641,6 +644,7 @@ impl Setting {
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
+            Setting::LspClangdDiagnostics => t!("settings-lsp-clangd-diagnostics"),
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
@@ -804,6 +808,7 @@ impl Setting {
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
             Setting::LspAutoStart => Some(t!("settings-lsp-auto-start-desc")),
+            Setting::LspClangdDiagnostics => Some(t!("settings-lsp-clangd-diagnostics-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
@@ -924,6 +929,7 @@ impl Setting {
             | Setting::FormatOnSave
             | Setting::FixOnSave
             | Setting::LspAutoStart
+            | Setting::LspClangdDiagnostics
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials

@@ -82,7 +82,7 @@ impl App {
             target.documentation = target.documentation.take().or(item.documentation);
             target.detail = target.detail.take().or(item.detail);
         }
-        let row = CompletionRow::new(index, target);
+        let row = CompletionRow::new(index, target, Vec::new());
         if let Some(resolved) = list.resolved.get_mut(index) {
             *resolved = true;
         }

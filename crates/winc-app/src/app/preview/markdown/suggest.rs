@@ -60,6 +60,8 @@ pub(crate) struct Suggest {
     pub(crate) selected: usize,
     /// 算出 `hits` 时的依据：已输入的地址和文件表的文件数；变了才重新筛选。
     basis: Option<(String, u64)>,
+    /// 当前补全的查询：列表行中匹配的字符高亮。
+    pub(crate) query: String,
     /// 按 Esc 关掉的地址：光标离开这个地址之前不再列出。
     dismissed: Option<(DocumentId, usize)>,
     /// 上一次看到的文档版本：版本变了（在输入）才打开列表，只移动光标不打开。
@@ -156,6 +158,7 @@ impl App {
         if refiltered {
             suggest.first = 0;
         }
+        suggest.query.clone_from(&basis.0);
         (suggest.hits, suggest.basis) = (hits, Some(basis));
         // 记下结果之后再读取：读好时清掉依据以重新筛选，测试中读取在当前线程完成。
         if let Some(dir) = unread {
@@ -231,6 +234,7 @@ impl App {
             .is_some_and(|(query, _)| *query != prefix);
         let hits = self.word_hits(&prefix);
         let suggest = &mut self.preview.markdown.suggest;
+        suggest.query.clone_from(&prefix);
         let selected = if refiltered { 0 } else { suggest.selected };
         suggest.selected = selected.min(hits.len().saturating_sub(1));
         if refiltered {
@@ -249,6 +253,7 @@ impl App {
         }
         let suggest = &mut self.preview.markdown.suggest;
         (suggest.at, suggest.basis) = (None, None);
+        suggest.query.clear();
         suggest.hits.clear();
         self.hits.suggest_card = None;
     }
@@ -260,6 +265,7 @@ impl App {
         }
         let suggest = &mut self.preview.markdown.suggest;
         (suggest.at, suggest.basis) = (None, None);
+        suggest.query.clear();
         suggest.hits.clear();
         self.hits.suggest_card = None;
     }

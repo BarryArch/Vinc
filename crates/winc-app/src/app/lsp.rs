@@ -56,6 +56,11 @@ impl ServerKey {
             .to_string_lossy()
             .into_owned()
     }
+
+    /// 是否是 clangd。
+    fn is_clangd(&self) -> bool {
+        self.name().to_ascii_lowercase().contains("clangd")
+    }
 }
 
 /// 后台查找的结果，带有验证文档身份所需的信息。
@@ -162,6 +167,33 @@ impl App {
     /// 语言服务器模块是否开启，默认关闭。关闭时不查找服务器，也不给出启用提示和状态栏项。
     pub(crate) fn lsp_enabled(&self) -> bool {
         self.config.lsp_enabled.unwrap_or(false)
+    }
+
+    /// 是否显示 clangd 的静态检查标记；未设置时显示。
+    fn clangd_diagnostics_enabled(&self) -> bool {
+        self.config.lsp_clangd_diagnostics != Some(false)
+    }
+
+    /// 清掉所有 clangd 文档中已有的诊断标记与问题缓存。
+    pub(in crate::app) fn clear_clangd_diagnostics(&mut self) {
+        let keys: Vec<ServerKey> = (self.lsp.sessions.keys())
+            .filter(|key| key.is_clangd())
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(session) = self.lsp.sessions.get_mut(&key) {
+                for (&id, sent) in session.documents.iter_mut() {
+                    if let Some(doc) = self.editor.document_mut(id) {
+                        doc.set_lsp_diagnostics(doc.revision, Vec::new());
+                    }
+                    sent.counts = (0, 0);
+                }
+            }
+            if let Some(server) = self.lsp_hub().borrow_mut().get_mut(&key) {
+                server.diagnostics.clear();
+            }
+        }
+        self.request_redraw();
     }
 
     /// 按语言和配置查找命令，并在后台探测项目根目录。
@@ -670,10 +702,15 @@ impl App {
                     redraw |= active.as_ref() == Some(&key);
                 }
                 Delivery::Diagnostics(key, diagnostics) => {
+                    let show = self.clangd_diagnostics_enabled() || !key.is_clangd();
                     let session = self.lsp.sessions.entry(key.clone()).or_default();
-                    let (id, keep) = take_diagnostics(session, &mut self.editor, &diagnostics);
+                    let (id, keep) =
+                        take_diagnostics(session, &mut self.editor, &diagnostics, show);
                     redraw |= id.is_some_and(|id| visible.contains(&id));
-                    if keep && let Some(server) = hub.borrow_mut().get_mut(&key) {
+                    if show
+                        && keep
+                        && let Some(server) = hub.borrow_mut().get_mut(&key)
+                    {
                         server
                             .diagnostics
                             .insert(diagnostics.uri.clone(), diagnostics);
@@ -740,6 +777,7 @@ fn take_diagnostics(
     session: &mut Session,
     editor: &mut winc_editor::Editor,
     diagnostics: &Diagnostics,
+    show: bool,
 ) -> (Option<DocumentId>, bool) {
     let Some((&id, sent)) = (session.documents.iter_mut()).find(|(_, s)| s.uri == diagnostics.uri)
     else {
@@ -754,6 +792,14 @@ fn take_diagnostics(
     let Some(doc) = editor.document_mut(id) else {
         return (None, true);
     };
+    // 关掉 clangd 的静态检查时清掉已有的标记，也不放进问题缓存。
+    if !show {
+        if !doc.set_lsp_diagnostics(doc.revision, Vec::new()) {
+            return (None, false);
+        }
+        sent.counts = (0, 0);
+        return (Some(id), false);
+    }
     if !doc.set_lsp_diagnostics(sent.revision, diagnostics.items.clone()) {
         return (None, false);
     }

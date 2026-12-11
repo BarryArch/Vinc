@@ -409,6 +409,8 @@ pub struct Config {
     pub lsp_auto_start: Option<bool>,
     /// 按语言标识指定的语言服务器命令。
     pub lsp_commands: BTreeMap<String, String>,
+    /// 是否显示 clangd 的静态检查（诊断）；未设置时显示。
+    pub lsp_clangd_diagnostics: Option<bool>,
 }
 
 /// 终端里哪一边的 ⌥ 当 Meta 用；另一边仍然输入 `å`、`∑` 这类字符。

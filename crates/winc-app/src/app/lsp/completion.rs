@@ -149,11 +149,13 @@ pub(crate) struct CompletionRow {
     pub(crate) detail: String,
     /// 协议中的候选类别。
     pub(crate) kind: Option<u32>,
+    /// 名称中与输入匹配的字符（字节位置），绘制时高亮。
+    pub(crate) matches: Vec<usize>,
 }
 
 impl CompletionRow {
     /// 创建候选 `item`（完整列表中的第 `index` 项）在列表中的一行。
-    fn new(index: usize, item: &CompletionItem) -> Self {
+    fn new(index: usize, item: &CompletionItem, matches: Vec<usize>) -> Self {
         let (suffix, detail) = row_texts(item.label_details.as_ref(), item.detail.as_deref());
         Self {
             index,
@@ -161,6 +163,7 @@ impl CompletionRow {
             suffix,
             detail,
             kind: item.kind,
+            matches,
         }
     }
 }
@@ -384,18 +387,44 @@ impl App {
             .slice(cursor.start..cursor.head)
             .to_string()
             .to_lowercase();
-        let hits: Vec<_> = list
+        // 与 VS Code 一样按模糊匹配打分：前缀匹配优先，连续与词首匹配加分。
+        let mut matched: Vec<(i32, usize, CompletionRow)> = list
             .items
             .iter()
             .zip(&list.filters)
             .enumerate()
-            .filter(|(_, (_, filter))| filter.starts_with(&query))
-            .take(MATCHES)
-            .map(|(i, (item, _))| Hit::LanguageServer(CompletionRow::new(i, item)))
+            .filter_map(|(i, (item, filter))| {
+                let (score, _) = fuzzy_match(&query, filter)?;
+                let (_, matches) = fuzzy_match(&query, &item.label).unwrap_or((0, Vec::new()));
+                Some((score, i, CompletionRow::new(i, item, matches)))
+            })
             .collect();
+        matched.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let previous = match self
+            .preview
+            .markdown
+            .suggest
+            .hits
+            .get(self.preview.markdown.suggest.selected)
+        {
+            Some(Hit::LanguageServer(row)) => Some(row.index),
+            _ => None,
+        };
+        let hits: Vec<_> = matched
+            .into_iter()
+            .take(MATCHES)
+            .map(|(_, _, row)| Hit::LanguageServer(row))
+            .collect();
+        let selected = previous
+            .and_then(|index| {
+                hits.iter()
+                    .position(|hit| matches!(hit, Hit::LanguageServer(row) if row.index == index))
+            })
+            .unwrap_or(0);
         let suggest = &mut self.preview.markdown.suggest;
         suggest.at = Some((cursor.doc, cursor.start, Kind::LanguageServer));
-        (suggest.hits, suggest.selected, suggest.first) = (hits, 0, 0);
+        suggest.query.clone_from(&query);
+        (suggest.hits, suggest.selected, suggest.first) = (hits, selected, 0);
         self.request_redraw();
     }
 
@@ -639,6 +668,39 @@ fn order(item: &CompletionItem) -> &str {
     item.sort_text.as_deref().unwrap_or(&item.label)
 }
 
+/// 返回 `query` 在 `candidate` 中的模糊匹配得分和匹配字符的字节位置；不匹配时返回 `None`。
+///
+/// 不区分大小写，按顺序匹配子序列；连续匹配、词首匹配和前缀匹配加分，与 VS Code 的补全筛选
+/// 一致。
+fn fuzzy_match(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
+    if query.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let target: Vec<(usize, char)> = candidate
+        .char_indices()
+        .map(|(at, c)| (at, c.to_lowercase().next().unwrap_or(c)))
+        .collect();
+    let (mut at, mut last) = (0, None);
+    let (mut score, mut matches) = (0, Vec::new());
+    for expected in query.chars().flat_map(char::to_lowercase) {
+        let found = (at..target.len()).find(|&i| target[i].1 == expected)?;
+        if last.is_some_and(|last| last + 1 == found) {
+            score += 3;
+        }
+        if found == 0 || !target[found - 1].1.is_alphanumeric() {
+            score += 4;
+        }
+        score += 1;
+        matches.push(target[found].0);
+        at = found + 1;
+        last = Some(found);
+    }
+    if candidate.to_lowercase().starts_with(&query.to_lowercase()) {
+        score += 100;
+    }
+    Some((score, matches))
+}
+
 /// 返回列表行中紧随名称的补充和靠右的简短类型，均折叠为一行。
 ///
 /// 补充取 `labelDetails.detail`，协议规定其为紧随名称的简短补充（通常是参数）。类型取
@@ -774,5 +836,16 @@ mod tests {
         assert_eq!(map_through(&before, &now, &edits, 6..7), Some(7..8));
         assert_eq!(map_through(&before, &now, &edits, 0..1), Some(1..2));
         assert_eq!(map_through(&before, &now, &edits, 17..19), None);
+    }
+
+    #[test]
+    fn fuzzy_matching_prefers_prefixes_and_consecutive_chars() {
+        assert!(fuzzy_match("xyz", "abc").is_none());
+        let (prefix, indices) = fuzzy_match("fo", "foobar").unwrap();
+        assert_eq!(indices, [0, 1]);
+        let (spread, _) = fuzzy_match("fo", "f_o_o").unwrap();
+        assert!(prefix > spread, "{prefix} vs {spread}");
+        let (_, indices) = fuzzy_match("fb", "foobar").unwrap();
+        assert_eq!(indices, [0, 3]);
     }
 }

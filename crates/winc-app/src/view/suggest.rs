@@ -2,7 +2,7 @@
 //! 目录（按目录补全时只有名字），命令行为名字和快捷键，候选行为名称和类型；下方放不下时显示在
 //! 光标上方。语言服务器候选的说明卡片见 `doc`。
 
-use super::popup_menu::{MARGIN, ROW_INSET, band_ink};
+use super::popup_menu::{MARGIN, ROW_INSET};
 use super::*;
 use crate::app::preview::markdown::suggest::Hit;
 use crate::app::preview::markdown::suggest::SUGGEST_VISIBLE;
@@ -11,17 +11,17 @@ use crate::app::{MenuIcon, POPUP_PAD, ScrollArea};
 mod doc;
 
 /// 列表的最小、最大宽度（逻辑像素）。
-const WIDTH: (f32, f32) = (240.0, 420.0);
-/// 每行的高度（逻辑像素）：比菜单的行高一些，带图标的各行之间留出间隙。
-const LIST_ROW: f32 = 28.0;
+const WIDTH: (f32, f32) = (240.0, 460.0);
+/// 每行的高度（逻辑像素）：与 VS Code 的补全列表接近。
+const LIST_ROW: f32 = 24.0;
 /// 每行底色上下各缩进的距离（逻辑像素）：相邻两行的底色之间相隔两倍于此。
-const BAND_INSET: f32 = 2.0;
+const BAND_INSET: f32 = 1.0;
 /// 行内左右两侧的留白（逻辑像素）：图标离底色左边、快捷键离底色右边的距离相同。
 const PAD: f32 = 8.0;
-/// 图标所占的宽度（逻辑像素），等于写作命令图标与文件图标的宽度。
-const ICON: f32 = 12.0;
+/// 图标所占的宽度（逻辑像素）。
+const ICON: f32 = 16.0;
 /// 图标与文字之间的距离（逻辑像素）。
-const ICON_GAP: f32 = 8.0;
+const ICON_GAP: f32 = 6.0;
 /// 文件名之后到目录的间距（逻辑像素）。
 const DIR_GAP: f32 = 8.0;
 /// 名称之后剩余的宽度不足此值时不绘制淡色说明（逻辑像素，24）。
@@ -69,7 +69,9 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     let shown = n.min(SUGGEST_VISIBLE);
     let scrolls = n > shown;
     let h = 2.0 * POPUP_PAD + shown as f32 * LIST_ROW;
-    let x = (caret.x - text_x)
+    // 与 VS Code 一样把列表左边对齐到已输入文字的开头。
+    let prefix_w = frame.measure(Font::ui(size), &suggest.query);
+    let x = (caret.x - prefix_w - text_x)
         .min(area.right() - MARGIN - w)
         .max(area.x + MARGIN);
     let below = caret.bottom() + 4.0;
@@ -99,8 +101,8 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             frame.rect_clipped(line, 0.0, p.separator, clip);
         }
         let (ink, dim) = if i == selected {
-            frame.rect_clipped(band, RADIUS_ROW, p.accent_fill, clip);
-            band_ink(p)
+            frame.rect_clipped(band, RADIUS_ROW, p.selected, clip);
+            (p.text, p.text_dim)
         } else {
             if app_ref.pointer.hover == Hover::Suggest(i) {
                 frame.rect_clipped(band, RADIUS_ROW, p.hover, clip);
@@ -120,7 +122,6 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             Hit::LanguageServer(row) => {
                 let kind = crate::app::lsp::symbol_kind(row.kind);
                 let (glyph, color) = super::workspace::outline::symbol_look(p, kind);
-                let color = if i == selected { dim } else { color };
                 icons::symbol(frame, (column, cy - 7.5), glyph, color, clip);
             }
             // 目录在选中的一行上与文字同色：目录的颜色与选中的底色相近。
@@ -133,7 +134,6 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             Hit::Word(_) => {
                 let kind = winc_editor::symbols::SymbolKind::Variable;
                 let (glyph, color) = super::workspace::outline::symbol_look(p, kind);
-                let color = if i == selected { dim } else { color };
                 icons::symbol(frame, (column, cy - 7.5), glyph, color, clip);
             }
             // 标题使用 Markdown 文件的图标。
@@ -148,8 +148,28 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
         }
         let x = row.x + text_x;
         let right = band.right() - PAD;
-        let shown_name = ellipsize(frame, &name, size, (right - x).max(0.0));
-        let mut end = ui_text(frame, app_ref, x, row, &shown_name, ink, clip);
+        let owned;
+        let matches: &[usize] = match hit {
+            Hit::LanguageServer(row) => &row.matches,
+            Hit::Word(word) => {
+                owned = prefix_matches(&app_ref.preview.markdown.suggest.query, word);
+                &owned
+            }
+            _ => &[],
+        };
+        let mut end = draw_matched_label(
+            frame,
+            app_ref,
+            x,
+            row,
+            size,
+            &name,
+            matches,
+            ink,
+            p.accent,
+            clip,
+            (right - x).max(0.0),
+        );
         if !suffix.is_empty() && right - end > MIN_DETAIL {
             let suffix = ellipsize(frame, suffix, size, right - end);
             end = ui_text(frame, app_ref, end, row, &suffix, dim, clip);
@@ -187,6 +207,57 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     if language {
         doc::draw_completion_doc(app, frame, card, caret);
     }
+}
+
+/// 返回 `query` 作为 `word` 前缀时命中的字符字节位置；不匹配时为空。
+fn prefix_matches(query: &str, word: &str) -> Vec<usize> {
+    if !word.to_lowercase().starts_with(&query.to_lowercase()) {
+        return Vec::new();
+    }
+    word.char_indices()
+        .take(query.chars().count())
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// 绘制名称，命中的字符用 `highlight` 色，其余用 `normal`；放不下时省略为普通文字。
+#[allow(clippy::too_many_arguments)]
+fn draw_matched_label(
+    frame: &mut Frame<'_>,
+    app: &App,
+    x: f32,
+    row: Rect,
+    size: f32,
+    text: &str,
+    matches: &[usize],
+    normal: Color,
+    highlight: Color,
+    clip: Rect,
+    room: f32,
+) -> f32 {
+    let font = Font::ui(size);
+    if matches.is_empty() || frame.measure(font, text) > room {
+        let shown = ellipsize(frame, text, size, room);
+        return ui_text(frame, app, x, row, &shown, normal, clip);
+    }
+    let mut cursor = x;
+    let mut start = 0;
+    let mut on = matches.binary_search(&0).is_ok();
+    for (at, _) in text.char_indices().skip(1) {
+        let matched = matches.binary_search(&at).is_ok();
+        if matched != on {
+            let segment = &text[start..at];
+            let color = if on { highlight } else { normal };
+            cursor = ui_text(frame, app, cursor, row, segment, color, clip);
+            start = at;
+            on = matched;
+        }
+    }
+    if start < text.len() {
+        let color = if on { highlight } else { normal };
+        cursor = ui_text(frame, app, cursor, row, &text[start..], color, clip);
+    }
+    cursor
 }
 
 /// 返回一项在列表中的名称、紧随名称的补充和淡色的说明（文件的目录、标题的级别、命令的快捷键、

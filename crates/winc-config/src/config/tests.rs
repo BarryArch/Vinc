@@ -599,6 +599,7 @@ fn round_trips_through_json() {
         lsp_enabled: Some(false),
         lsp_auto_start: Some(true),
         lsp_commands: BTreeMap::from([("python".to_owned(), "pylsp".to_owned())]),
+        lsp_clangd_diagnostics: Some(false),
     };
 
     let (parsed, problems) = Config::parse(&config.to_json());
