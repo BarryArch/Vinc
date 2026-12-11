@@ -243,6 +243,8 @@ pub(super) const COMMON: &[PresetRow] = &[
         &["alt+shift+cmd+v"],
         &["ctrl+alt+shift+v"],
     ),
+    // 两套方案都能用 ⌘P / Ctrl+P 打开按文件名搜索；IDEA 方案另有自己的键。
+    row(QuickOpen, Global, &["cmd+p"], &["ctrl+p"]),
     // 两套方案在 macOS 上都用 ⌃⌘F，与菜单栏「窗口」菜单中的「进入全屏幕」相同。Windows、Linux
     // 上只有 VS Code 方案用 F11，IDEA 方案的 F11 是书签（见 `ToggleBookmark`）。
     row(ToggleFullScreen, Global, &["ctrl+cmd+f"], &[]),

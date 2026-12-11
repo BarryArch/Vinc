@@ -385,6 +385,32 @@ fn zoom_keys_are_separate_from_font_size_and_work_in_the_terminal() {
 }
 
 #[test]
+fn ctrl_p_opens_quick_open_in_both_presets() {
+    for preset in Preset::ALL {
+        for (os, mods) in [
+            (Os::Mac, Mods::META),
+            (Os::Windows, Mods::CTRL),
+            (Os::Linux, Mods::CTRL),
+        ] {
+            let table = preset.bindings(os);
+            let run = match lookup(
+                &table,
+                Stroke {
+                    key: KeyCode::Char('p'),
+                    mods,
+                },
+                None,
+                Context::Editor,
+            ) {
+                Lookup::Run(actions) => actions.first().copied(),
+                _ => None,
+            };
+            assert_eq!(run, Some(Action::QuickOpen), "{preset:?} {os:?}");
+        }
+    }
+}
+
+#[test]
 fn ctrl_f_opens_the_search_sidebar_on_windows_and_linux() {
     for preset in Preset::ALL {
         let table = preset.bindings(Os::Windows);
@@ -865,10 +891,10 @@ fn idea_key_labels_per_system() {
     };
     assert_eq!(label(Os::Mac, Action::ShowCommands), ["⇧⌘A"]);
     assert_eq!(label(Os::Windows, Action::ShowCommands), ["Ctrl+Shift+A"]);
-    assert_eq!(label(Os::Mac, Action::QuickOpen), ["⇧⌘O", "⇧⇧"]);
+    assert_eq!(label(Os::Mac, Action::QuickOpen), ["⌘P", "⇧⌘O", "⇧⇧"]);
     assert_eq!(
         label(Os::Windows, Action::QuickOpen),
-        ["Ctrl+Shift+N", "Shift Shift"]
+        ["Ctrl+P", "Ctrl+Shift+N", "Shift Shift"]
     );
     assert_eq!(label(Os::Mac, Action::GoToDefinition), ["⌘B"]);
     assert_eq!(label(Os::Mac, Action::Format), ["⌥⌘L"]);
