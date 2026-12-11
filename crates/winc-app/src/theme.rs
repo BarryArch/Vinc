@@ -614,6 +614,8 @@ pub const TERMINAL_FONT: FontKind = FontKind::Custom(0);
 
 /// Markdown 预览正文的字体种类：注册的第二组字体。
 pub const PROSE_FONT: FontKind = FontKind::Custom(1);
+/// 补全列表的字体组。
+pub const COMPLETION_FONT: FontKind = FontKind::Custom(2);
 
 /// 运行期的字号和行高（逻辑像素）。
 ///
@@ -634,6 +636,10 @@ pub struct ViewFonts {
     pub terminal: f32,
     /// 终端的行高，算法与编辑区行高相同。
     pub terminal_line_height: f32,
+    /// 补全列表的字号。
+    pub completion: f32,
+    /// 补全列表的次要文字（类型、说明）。
+    pub completion_small: f32,
 }
 
 impl ViewFonts {
@@ -644,7 +650,7 @@ impl ViewFonts {
     /// 次要文字和徽章与界面字号保持固定的差值（与默认值相同），下限分别为 8 像素和 7 像素。
     /// 不按比例缩放：界面字号为 14 时按比例算出 12.92，字形落不到整像素上，笔画发虚，
     /// 看起来和其他文字粗细不一。
-    pub fn new(code: f32, ui: f32, terminal: f32) -> ViewFonts {
+    pub fn new(code: f32, ui: f32, terminal: f32, completion: f32) -> ViewFonts {
         ViewFonts {
             ui,
             ui_small: (ui - (UI_FONT - UI_FONT_SMALL)).max(8.0),
@@ -653,6 +659,8 @@ impl ViewFonts {
             line_height: line_height(code, LINE_HEIGHT_RATIO),
             terminal,
             terminal_line_height: line_height(terminal, LINE_HEIGHT_RATIO),
+            completion,
+            completion_small: (completion - (UI_FONT - UI_FONT_SMALL)).max(8.0),
         }
     }
 
@@ -663,7 +671,13 @@ impl ViewFonts {
     pub fn of(config: &winc_config::Config) -> ViewFonts {
         let code = config.editor_size.unwrap_or(CODE_FONT);
         let ui = config.ui_size.unwrap_or(UI_FONT);
-        let mut fonts = ViewFonts::new(code, ui, config.terminal_size.unwrap_or(CODE_FONT));
+        let completion = config.completion_size.unwrap_or(ui);
+        let mut fonts = ViewFonts::new(
+            code,
+            ui,
+            config.terminal_size.unwrap_or(CODE_FONT),
+            completion,
+        );
         if let Some(ratio) = config.editor_line_height {
             fonts.line_height = line_height(code, ratio);
         }
@@ -678,7 +692,7 @@ fn line_height(size: f32, ratio: f32) -> f32 {
 
 impl Default for ViewFonts {
     fn default() -> Self {
-        ViewFonts::new(CODE_FONT, UI_FONT, CODE_FONT)
+        ViewFonts::new(CODE_FONT, UI_FONT, CODE_FONT, UI_FONT)
     }
 }
 

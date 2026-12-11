@@ -415,6 +415,10 @@ impl App {
             self.layout.picker.w = width;
             self.layout.picker.x = (window.x + (window.w - width) / 2.0).round();
         }
+        // 从文件侧栏打开的按文件名搜索占满整个窗口。
+        if self.overlays.picker.open && self.overlays.picker.maximized {
+            self.layout.picker = self.layout.window;
+        }
         // 依附于触发位置的浮层在终端、窗格都排好以后再放。
         self.place_places();
         self.place_git_picker();

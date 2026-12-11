@@ -207,6 +207,7 @@ cmd-toggle-word = 全字匹配
 cmd-toggle-regex = 使用正则表达式
 cmd-filter-lines = 只显示匹配的行
 cmd-find-in-files = 在文件中查找
+cmd-open-search-panel = 在文件中查找（侧边栏）
 cmd-replace-in-files = 在文件中替换
 cmd-open-search-dialog = 在文件中查找（对话框）
 cmd-replace-all-in-files = 在文件中全部替换

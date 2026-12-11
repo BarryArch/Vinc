@@ -190,6 +190,16 @@ const EDITOR: &[Field] = &[
     weight_field!(editor_font_weight),
     bool_field!("fontLigatures", editor_font_ligatures),
     bool_field!("italicComments", editor_italic_comments),
+    string_field!("completionFont", completion_font),
+    Field {
+        key: "completionSize",
+        read: |config, value, name, problems| {
+            let label = t!("config-label-font-size");
+            config.completion_size =
+                read_number(value, name, Config::EDITOR_SIZE_RANGE, label, problems)
+        },
+        write: |config| config.completion_size.map(number),
+    },
     Field {
         key: "rulers",
         read: |config, value, name, problems| {

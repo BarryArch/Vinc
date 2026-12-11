@@ -39,6 +39,12 @@ pub struct Config {
     pub editor_font_weight: Option<u16>,
     /// 字体支持时把 `->`、`===` 等相邻的符号画成连写的字形，默认为否。
     pub editor_font_ligatures: Option<bool>,
+    /// 补全列表的字体，写法同 [`Config::editor_font`]；未设置时使用界面字体。
+    pub completion_font: Option<String>,
+    /// 补全列表的字号；未设置时与界面字号相同。
+    ///
+    /// 可用范围见 [`Config::EDITOR_SIZE_RANGE`]。
+    pub completion_size: Option<f32>,
     /// 代码注释是否使用斜体，默认为是。
     pub editor_italic_comments: Option<bool>,
     /// 界面字体（文件树、标签、状态栏）。

@@ -38,6 +38,7 @@ fn search_finds_settings_on_every_page() {
     let sizes = [
         Setting::UiSize,
         Setting::EditorSize,
+        Setting::CompletionSize,
         Setting::MarkdownSize,
         Setting::TerminalSize,
     ];
@@ -118,7 +119,12 @@ fn search_finds_settings_on_every_page() {
     search(&mut app, "字号");
     assert_eq!(
         listed(&app).0,
-        [Setting::UiSize, Setting::EditorSize, Setting::MarkdownSize]
+        [
+            Setting::UiSize,
+            Setting::EditorSize,
+            Setting::CompletionSize,
+            Setting::MarkdownSize,
+        ]
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -170,7 +176,7 @@ fn keyboard_and_clicks_move_in_and_out_of_search() {
     let layout = app.settings_layout();
     assert!(!layout.searching);
     assert_eq!(layout.page, SettingsPage::Editor);
-    assert_eq!(app.settings.selected, Setting::EditorSize);
+    assert_eq!(app.settings.selected, Setting::CompletionSize);
 
     // 搜索时点击分类栏中的一页：离开搜索结果，显示该页。在快捷键页搜索时正文同样是结果。
     app.settings_show_page(SettingsPage::Keys);

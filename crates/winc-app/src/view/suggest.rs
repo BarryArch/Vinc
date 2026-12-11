@@ -12,8 +12,6 @@ mod doc;
 
 /// 列表的最小、最大宽度（逻辑像素）。
 const WIDTH: (f32, f32) = (240.0, 460.0);
-/// 每行的高度（逻辑像素）：与 VS Code 的补全列表接近。
-const LIST_ROW: f32 = 24.0;
 /// 每行底色上下各缩进的距离（逻辑像素）：相邻两行的底色之间相隔两倍于此。
 const BAND_INSET: f32 = 1.0;
 /// 行内左右两侧的留白（逻辑像素）：图标离底色左边、快捷键离底色右边的距离相同。
@@ -45,7 +43,8 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     let commands = matches!(suggest.hits.first(), Some(Hit::Command(_)));
     let headings = matches!(suggest.hits.first(), Some(Hit::Heading(..)));
     let language = matches!(suggest.hits.first(), Some(Hit::LanguageServer(_)));
-    let (size, small) = (app.fonts.ui, app.fonts.ui_small);
+    let (size, small) = (app.fonts.completion, app.fonts.completion_small);
+    let row_h = (size * 1.7).round().max(20.0);
     let text_x = ROW_INSET + PAD + ICON + ICON_GAP;
     let widest = (suggest.hits.iter())
         .map(|hit| {
@@ -53,13 +52,13 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             let dir = if dir.is_empty() {
                 0.0
             } else {
-                DIR_GAP + frame.measure(Font::ui(small), &dir)
+                DIR_GAP + frame.measure(completion_font(small), &dir)
             };
             let suffix = match suffix {
                 "" => 0.0,
-                suffix => frame.measure(Font::ui(size), suffix),
+                suffix => frame.measure(completion_font(size), suffix),
             };
-            frame.measure(Font::ui(size), &name) + suffix + dir
+            frame.measure(completion_font(size), &name) + suffix + dir
         })
         .fold(0.0, f32::max);
     let area = app.layout.editor;
@@ -68,9 +67,9 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
         .min(area.w - 2.0 * MARGIN);
     let shown = n.min(SUGGEST_VISIBLE);
     let scrolls = n > shown;
-    let h = 2.0 * POPUP_PAD + shown as f32 * LIST_ROW;
+    let h = 2.0 * POPUP_PAD + shown as f32 * row_h;
     // 与 VS Code 一样把列表左边对齐到已输入文字的开头。
-    let prefix_w = frame.measure(Font::ui(size), &suggest.query);
+    let prefix_w = frame.measure(completion_font(size), &suggest.query);
     let x = (caret.x - prefix_w - text_x)
         .min(area.right() - MARGIN - w)
         .max(area.x + MARGIN);
@@ -92,8 +91,8 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     let selected = suggest.selected;
     let mut hits = Vec::with_capacity(shown);
     for (i, hit) in suggest.hits.iter().enumerate().skip(first).take(shown) {
-        let top = card.y + POPUP_PAD + (i - first) as f32 * LIST_ROW;
-        let row = Rect::new(card.x, top, card.w, LIST_ROW);
+        let top = card.y + POPUP_PAD + (i - first) as f32 * row_h;
+        let row = Rect::new(card.x, top, card.w, row_h);
         let band = row.inset(ROW_INSET, BAND_INSET);
         // 不同类的命令之间画一道分隔线，位于两行之间，不占高度。
         if i > first && group_of(app_ref, i) != group_of(app_ref, i - 1) {
@@ -171,26 +170,26 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             (right - x).max(0.0),
         );
         if !suffix.is_empty() && right - end > MIN_DETAIL {
-            let suffix = ellipsize(frame, suffix, size, right - end);
-            end = ui_text(frame, app_ref, end, row, &suffix, dim, clip);
+            let suffix = completion_ellipsize(frame, suffix, size, right - end);
+            end = completion_text(frame, app_ref, end, row, &suffix, dim, clip, size);
         }
         let room = right - end - DIR_GAP;
         if !dir.is_empty() && room > MIN_DETAIL {
-            let dir = ellipsize(frame, &dir, small, room);
+            let dir = completion_ellipsize(frame, &dir, small, room);
             // 命令的快捷键和候选的类型靠右对齐。
-            let width = frame.measure(Font::ui(small), &dir);
+            let width = frame.measure(completion_font(small), &dir);
             let at = match commands || language {
                 true => right - width,
                 false => end + DIR_GAP,
             };
-            ui_text_small(frame, app_ref, at, row, &dir, dim, clip);
+            completion_text(frame, app_ref, at, row, &dir, dim, clip, small);
         }
         hits.push((row, i));
     }
     // 项数多于可见行数时画滚动条，样式与其他列表相同。
     if scrolls {
-        let track = Rect::new(card.x, card.y + POPUP_PAD, card.w, shown as f32 * LIST_ROW);
-        let (scroll, content) = (first as f32 * LIST_ROW, n as f32 * LIST_ROW);
+        let track = Rect::new(card.x, card.y + POPUP_PAD, card.w, shown as f32 * row_h);
+        let (scroll, content) = (first as f32 * row_h, n as f32 * row_h);
         let owner = app.editor.active().map_or(0, |doc| doc.id.0);
         draw_scrollbar(
             app,
@@ -220,6 +219,54 @@ fn prefix_matches(query: &str, word: &str) -> Vec<usize> {
         .collect()
 }
 
+/// 返回补全列表字号为 `size` 的字体。
+fn completion_font(size: f32) -> Font {
+    Font::new(COMPLETION_FONT, size)
+}
+
+/// 在 `row` 内按补全列表的字号 `size` 垂直居中绘制文本，返回末尾的 x 坐标。
+#[allow(clippy::too_many_arguments)]
+fn completion_text(
+    frame: &mut Frame<'_>,
+    app: &App,
+    x: f32,
+    row: Rect,
+    text: &str,
+    color: Color,
+    clip: Rect,
+    size: f32,
+) -> f32 {
+    let baseline = super::ui_baseline(app, row, size);
+    frame.text(completion_font(size), (x, baseline), text, color, clip)
+}
+
+/// 把补全列表文本截短到 `max`，超出时在末尾加上「…」。
+fn completion_ellipsize<'a>(
+    frame: &mut Frame<'_>,
+    text: &'a str,
+    size: f32,
+    max: f32,
+) -> Cow<'a, str> {
+    let font = completion_font(size);
+    if text.is_empty() || frame.measure(font, text) <= max {
+        return Cow::Borrowed(text);
+    }
+    let ellipsis = "…";
+    let ellipsis_w = frame.measure(font, ellipsis);
+    let mut out = String::new();
+    let mut width = 0.0;
+    for grapheme in text.graphemes(true) {
+        let w = frame.measure(font, grapheme);
+        if width + w + ellipsis_w > max {
+            break;
+        }
+        out.push_str(grapheme);
+        width += w;
+    }
+    out.push_str(ellipsis);
+    Cow::Owned(out)
+}
+
 /// 绘制名称，命中的字符用 `highlight` 色，其余用 `normal`；放不下时省略为普通文字。
 #[allow(clippy::too_many_arguments)]
 fn draw_matched_label(
@@ -235,10 +282,10 @@ fn draw_matched_label(
     clip: Rect,
     room: f32,
 ) -> f32 {
-    let font = Font::ui(size);
+    let font = completion_font(size);
     if matches.is_empty() || frame.measure(font, text) > room {
-        let shown = ellipsize(frame, text, size, room);
-        return ui_text(frame, app, x, row, &shown, normal, clip);
+        let shown = completion_ellipsize(frame, text, size, room);
+        return completion_text(frame, app, x, row, &shown, normal, clip, size);
     }
     let mut cursor = x;
     let mut start = 0;
@@ -248,14 +295,14 @@ fn draw_matched_label(
         if matched != on {
             let segment = &text[start..at];
             let color = if on { highlight } else { normal };
-            cursor = ui_text(frame, app, cursor, row, segment, color, clip);
+            cursor = completion_text(frame, app, cursor, row, segment, color, clip, size);
             start = at;
             on = matched;
         }
     }
     if start < text.len() {
         let color = if on { highlight } else { normal };
-        cursor = ui_text(frame, app, cursor, row, &text[start..], color, clip);
+        cursor = completion_text(frame, app, cursor, row, &text[start..], color, clip, size);
     }
     cursor
 }

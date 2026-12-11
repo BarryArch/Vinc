@@ -606,6 +606,8 @@ pub enum MenuCommand {
     CommitCoAuthor(usize),
     /// 文件树工具栏的「⋯」：刷新目录。
     TreeRefresh,
+    /// 文件树工具栏的「⋯」：在对话框中按文件名搜索文件。
+    TreeFindFiles,
     /// 文件树工具栏的「⋯」：折叠所有目录。
     TreeCollapseAll,
     /// 文件树工具栏的「⋯」：定位当前文件。
@@ -884,6 +886,7 @@ impl MenuCommand {
             MenuCommand::CommitMessage(_) | MenuCommand::CommitCoAuthor(_) => "",
             MenuCommand::CommitNoVerify => t!("menu-commit-no-verify"),
             MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),
+            MenuCommand::TreeFindFiles => t!("workspace-tree-tool-find-files"),
             MenuCommand::TreeCollapseAll => t!("menu-tree-collapse-all"),
             MenuCommand::TreeLocate => t!("menu-tree-locate"),
             MenuCommand::SelectAll => t!("cmd-select-all"),

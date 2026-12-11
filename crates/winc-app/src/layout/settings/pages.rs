@@ -191,6 +191,10 @@ impl SettingsPage {
                     ],
                 ),
                 group(
+                    t!("settings-group-completion"),
+                    vec![S::CompletionFont, S::CompletionSize],
+                ),
+                group(
                     t!("settings-group-display"),
                     vec![
                         S::LineNumbers,
@@ -485,6 +489,8 @@ impl Setting {
             | S::CancelTheme => SettingsPage::Appearance,
             S::EditorFont
             | S::EditorSize
+            | S::CompletionFont
+            | S::CompletionSize
             | S::EditorLineHeight
             | S::EditorFontWeight
             | S::TabWidth => SettingsPage::Editor,

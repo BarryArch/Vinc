@@ -265,7 +265,14 @@ pub(crate) fn font_set(config: &Config) -> FontSet {
     let prose = fonts.add(FontStack::proportional(configured_fonts(
         &config.markdown_font,
     )));
-    debug_assert_eq!((terminal, prose), (TERMINAL_FONT, PROSE_FONT));
+    let completion = fonts.add(
+        FontStack::proportional(configured_fonts(&config.completion_font))
+            .weight(FontWeight(ui_font_weight(config))),
+    );
+    debug_assert_eq!(
+        (terminal, prose, completion),
+        (TERMINAL_FONT, PROSE_FONT, COMPLETION_FONT)
+    );
     fonts
 }
 

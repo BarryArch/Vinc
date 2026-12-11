@@ -5,6 +5,24 @@ use super::*;
 
 mod rows;
 
+/// 文件树工具栏的「在对话框中搜索」把按文件名搜索的快速打开面板占满整个窗口。
+#[test]
+fn the_files_tool_opens_the_file_picker_maximized() {
+    let dir = sample_folder("tree-find-files");
+    let mut app = app_with(&dir.join("a.txt"), false);
+    app.run_tree_tool(TreeTool::FindFiles);
+    assert!(app.overlays.picker.open && app.overlays.picker.maximized);
+    assert_eq!(app.layout.picker, app.layout.window);
+    assert_eq!(app.focus, Focus::Picker);
+
+    app.close_picker();
+    app.open_picker();
+    assert!(!app.overlays.picker.maximized);
+    assert_ne!(app.layout.picker, app.layout.window);
+    app.close_picker();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn big_tree_does_not_steal_clicks_from_the_editor() {
     // 文件多到文件树出现竖直滑块时，在编辑区点击或拖选，都不能被当作拖动文件树的滚动条。

@@ -385,6 +385,43 @@ fn zoom_keys_are_separate_from_font_size_and_work_in_the_terminal() {
 }
 
 #[test]
+fn ctrl_f_opens_the_search_sidebar_on_windows_and_linux() {
+    for preset in Preset::ALL {
+        let table = preset.bindings(Os::Windows);
+        let linux = preset.bindings(Os::Linux);
+        for (os, table) in [(Os::Windows, &table), (Os::Linux, &linux)] {
+            let run = |mods, context| match lookup(
+                table,
+                Stroke {
+                    key: KeyCode::Char('f'),
+                    mods,
+                },
+                None,
+                context,
+            ) {
+                Lookup::Run(actions) => actions.first().copied(),
+                _ => None,
+            };
+            assert_eq!(
+                run(Mods::CTRL, Context::Editor),
+                Some(Action::OpenSearchPanel),
+                "{preset:?} {os:?}"
+            );
+            assert_eq!(
+                run(Mods::CTRL, Context::Terminal),
+                None,
+                "终端里的 Ctrl+F 仍交给程序（{preset:?} {os:?}）"
+            );
+            assert_eq!(
+                run(Mods::CTRL | Mods::ALT, Context::Editor),
+                Some(Action::Find),
+                "编辑区的查找条移到 Ctrl+Alt+F（{preset:?} {os:?}）"
+            );
+        }
+    }
+}
+
+#[test]
 fn full_screen_is_on_ctrl_cmd_f_on_macos_and_f11_on_the_others() {
     // macOS 上 ⌃⌘F 先由「窗口」菜单的「进入全屏幕」处理（见 `macos::window_menu`）；键位表
     // 里的同一条绑定是菜单项不可用时的退路，提示和「快捷键」页也从这里读取。

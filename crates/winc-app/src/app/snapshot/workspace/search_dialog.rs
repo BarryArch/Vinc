@@ -129,6 +129,24 @@ fn the_search_dialog_finds_moves_and_stays_open() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 侧栏搜索面板的「在对话框中打开」让对话框占满整个窗口；普通打开不最大化。
+#[test]
+fn the_sidebar_button_opens_the_dialog_maximized() {
+    let dir = search_folder("search-dialog-max");
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    app.set_sidebar_view(SidebarView::Search);
+    app.panels.global.query.set_text("config");
+    app.open_search_dialog_from_panel();
+    assert!(app.search_dialog.open && app.search_dialog.maximized);
+    assert_eq!(app.search_dialog_rect(), app.layout.window);
+
+    app.close_search_dialog();
+    app.open_search_dialog();
+    assert!(!app.search_dialog.maximized);
+    assert_ne!(app.search_dialog_rect(), app.layout.window);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 「在底部显示」把结果放进底部面板的「搜索」标签：对话框关闭，结果和选中项留着；方向键选择、
 /// 回车打开，结果仍在；关闭标签后面板里没有终端时一起收起。
 #[test]
@@ -408,6 +426,22 @@ fn search_dialog_with_results(name: &str) -> (App, std::path::PathBuf) {
     app.poll_search_dialog(Instant::now());
     paint(&mut app);
     (app, dir)
+}
+
+/// `Ctrl+J` / `Ctrl+K` 在对话框中向下、向上移动选中项。
+#[test]
+fn ctrl_j_and_ctrl_k_move_the_dialog_selection() {
+    let (mut app, dir) = search_dialog_with_results("search-dialog-ctrl-jk");
+    app.pointer.modifiers = winit::keyboard::ModifiersState::CONTROL;
+    let start = app.search_dialog.selected;
+    assert!(app.search_dialog_nav("j"));
+    assert_eq!(app.search_dialog.selected, start + 1);
+    assert!(app.search_dialog_nav("k"));
+    assert_eq!(app.search_dialog.selected, start);
+    // 焦点不在对话框里时不拦截按键。
+    app.focus = Focus::Editor;
+    assert!(!app.search_dialog_nav("j"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 回归：在文件中查找的对话框盖在编辑区上，在它上面右键不弹出编辑区的菜单，光标不动。

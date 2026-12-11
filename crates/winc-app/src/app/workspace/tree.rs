@@ -983,6 +983,7 @@ impl App {
                 self.rescan_tree(|_| {});
                 self.picker_invalidate();
             }
+            TreeTool::FindFiles => self.open_file_picker_maximized(),
             TreeTool::CollapseAll => {
                 if let Some(ws) = &mut self.editor.workspace {
                     ws.collapse_all();

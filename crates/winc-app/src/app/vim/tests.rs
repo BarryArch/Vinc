@@ -161,11 +161,11 @@ fn ownership_follows_the_platform_rules_and_the_overrides() {
     for c in "cvxaszfnpwrdu".chars() {
         assert!(claims(VimKey::ctrl(c), true, none), "{c}");
     }
-    // 其他系统上保存、撤销、新建、快速打开归应用，其余交给 Vim 层。
-    for c in "sznp".chars() {
+    // 其他系统上保存、撤销、新建、快速打开、查找归应用，其余交给 Vim 层。
+    for c in "sznpf".chars() {
         assert!(!claims(VimKey::ctrl(c), false, none), "{c}");
     }
-    for c in "cvxafwrdueoy".chars() {
+    for c in "cvxawrdueoy".chars() {
         assert!(claims(VimKey::ctrl(c), false, none), "{c}");
     }
     // 可视模式下的 `Ctrl+C` 是复制，macOS 上与其余模式下按 Vim 的含义。

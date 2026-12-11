@@ -323,6 +323,7 @@ fn draw_tree_tool_icon(
         TreeTool::NewFile => icons::add_file(frame, center, color, clip),
         TreeTool::NewFolder => icons::add_folder(frame, center, color, clip),
         TreeTool::Refresh => icons::refresh(frame, center, color, clip),
+        TreeTool::FindFiles => icons::float_window(frame, center, color, clip),
         TreeTool::CollapseAll => icons::collapse_all(frame, center, color, clip),
         TreeTool::Locate => icons::locate(frame, center, color, clip),
     }

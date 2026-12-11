@@ -157,6 +157,14 @@ impl App {
             self.on_key_dialog(event, &base, cmd);
             return;
         }
+        // 在文件中查找的对话框和底部结果里，`Ctrl+J` / `Ctrl+K` 上下移动选中项。
+        if self.search_dialog_nav(&base) {
+            return;
+        }
+        // 快速打开面板、按文件名搜索的文件列表里也一样。
+        if self.picker_nav(&base) {
+            return;
+        }
 
         // 全屏查看图时，关闭、缩放等按键先交给查看器处理。
         if self.diagram_view_key(&event.logical_key, &base, cmd) {
@@ -904,6 +912,11 @@ impl App {
             return;
         }
 
+        // `Ctrl+J` / `Ctrl+K` 在设置项之间向下、向上移动。
+        if self.settings_nav_key(base) {
+            return;
+        }
+
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.close_settings(),
             Key::Named(NamedKey::ArrowDown) => self.settings_move(true),
@@ -920,6 +933,63 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// `Ctrl+J` / `Ctrl+K` 在设置项之间向下、向上移动；不适用时返回假。
+    pub(in crate::app) fn settings_nav_key(&mut self, base: &str) -> bool {
+        if !self.settings.open || !self.control_only() {
+            return false;
+        }
+        match base {
+            "j" => self.settings_move(true),
+            "k" => self.settings_move(false),
+            _ => return false,
+        }
+        true
+    }
+
+    /// 只按下 `Ctrl`（不是 `Command`、`Alt`）时返回真。
+    fn control_only(&self) -> bool {
+        let modifiers = &self.pointer.modifiers;
+        modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
+    }
+
+    /// 快速打开面板里，`Ctrl+J` / `Ctrl+K` 向下、向上移动选中项；不适用时返回假。
+    pub(in crate::app) fn picker_nav(&mut self, base: &str) -> bool {
+        if !self.control_only() || !self.overlays.picker.open || self.focus != Focus::Picker {
+            return false;
+        }
+        match base {
+            "j" => self.picker_move(true),
+            "k" => self.picker_move(false),
+            _ => return false,
+        }
+        true
+    }
+
+    /// 在文件中查找的对话框和底部搜索结果里，`Ctrl+J` / `Ctrl+K` 向下、向上移动选中项；
+    /// 不适用时返回假。
+    pub(in crate::app) fn search_dialog_nav(&mut self, base: &str) -> bool {
+        if !self.control_only() {
+            return false;
+        }
+        let down = match base {
+            "j" => true,
+            "k" => false,
+            _ => return false,
+        };
+        match self.focus {
+            Focus::SearchDialog | Focus::SearchMask if self.search_dialog.open => {}
+            Focus::SearchDock => {}
+            _ => return false,
+        }
+        let selected = self.search_dialog.selected;
+        let target = match down {
+            true => selected + 1,
+            false => selected.saturating_sub(1),
+        };
+        self.search_dialog_select(target);
+        true
     }
 
     /// 处理设置分类栏顶部搜索框中的按键：`↓`、`↩`、`Tab` 进入搜索结果，`Esc` 先清空搜索框，

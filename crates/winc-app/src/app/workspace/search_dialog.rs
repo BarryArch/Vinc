@@ -106,6 +106,8 @@ pub struct SearchDialog {
     pub(crate) open: bool,
     /// 拖动或改过大小后的位置；`None` 时在编辑区中居中。
     pub(crate) frame: Option<Rect>,
+    /// 占满整个窗口：从侧栏的「在对话框中打开」按钮打开时使用，不能再拖动或改大小。
+    pub(crate) maximized: bool,
     pub(crate) query: crate::field::TextField,
     /// 文件掩码：逗号分隔的 glob；显示时只搜索匹配的文件。
     pub(crate) mask: crate::field::TextField,
@@ -217,25 +219,32 @@ impl App {
     }
 
     /// 从侧栏的搜索面板打开对话框，带上面板的查询和搜索选项；面板没有查询时与
-    /// [`Self::open_search_dialog`] 相同。
+    /// [`Self::open_search_dialog`] 相同。对话框占满整个窗口。
     pub(in crate::app) fn open_search_dialog_from_panel(&mut self) {
-        let g = &self.panels.global;
-        if g.query.text().is_empty() {
-            return self.open_search_dialog();
-        }
-        let seed = g.query.text().to_owned();
-        let (case, word, regex) = (g.case_sensitive, g.whole_word, g.regex);
-        let d = &mut self.search_dialog;
-        let options = (d.case_sensitive, d.whole_word, d.regex);
-        (d.case_sensitive, d.whole_word, d.regex) = (case, word, regex);
-        if options != (case, word, regex) {
-            d.engine.clear();
-        }
-        self.open_search_dialog_with(Some(seed));
+        let query = self.panels.global.query.text().to_owned();
+        let seed = if query.is_empty() {
+            self.files_search_seed()
+        } else {
+            let g = &self.panels.global;
+            let (case, word, regex) = (g.case_sensitive, g.whole_word, g.regex);
+            let d = &mut self.search_dialog;
+            let options = (d.case_sensitive, d.whole_word, d.regex);
+            (d.case_sensitive, d.whole_word, d.regex) = (case, word, regex);
+            if options != (case, word, regex) {
+                d.engine.clear();
+            }
+            Some(query)
+        };
+        self.open_search_dialog_with_mode(seed, true);
     }
 
     /// 打开对话框，`seed` 有值时作为查询。
     pub(in crate::app) fn open_search_dialog_with(&mut self, seed: Option<String>) {
+        self.open_search_dialog_with_mode(seed, false);
+    }
+
+    /// 打开对话框，`maximized` 为真时占满整个窗口。
+    fn open_search_dialog_with_mode(&mut self, seed: Option<String>, maximized: bool) {
         if self.editor.workspace.is_none() {
             self.show_global_search(false, seed);
             return;
@@ -248,6 +257,7 @@ impl App {
         });
         let d = &mut self.search_dialog;
         d.open = true;
+        d.maximized = maximized;
         let moved = d.in_dir && d.dir != dir;
         d.dir = dir;
         let changed = moved
@@ -274,6 +284,7 @@ impl App {
     /// 关闭对话框，焦点回到编辑区。
     pub(in crate::app) fn close_search_dialog(&mut self) {
         self.search_dialog.open = false;
+        self.search_dialog.maximized = false;
         self.search_dialog.query.remember();
         if matches!(self.focus, Focus::SearchDialog | Focus::SearchMask) {
             self.focus = Focus::Editor;
@@ -670,6 +681,9 @@ impl App {
     /// 返回对话框的位置：拖动或改过大小后用记下的位置，否则在编辑区中居中；都限制在窗口内。
     pub(crate) fn search_dialog_rect(&self) -> Rect {
         let window = self.layout.window;
+        if self.search_dialog.maximized {
+            return window;
+        }
         let editor = self.layout.editor;
         let rect = self.search_dialog.frame.unwrap_or_else(|| {
             let (w, h) = DEFAULT_SIZE;
@@ -800,30 +814,32 @@ impl App {
         }
         let parts = self.search_dialog_parts();
         let card = parts.card;
-        let grow = Rect::new(
-            card.x - EDGE,
-            card.y - EDGE,
-            card.w + 2.0 * EDGE,
-            card.h + 2.0 * EDGE,
-        );
-        if !grow.contains(x, y) {
-            return None;
-        }
-        let side = |at: f32, low: f32, high: f32| {
-            if at < low + EDGE {
-                -1
-            } else if at > high - EDGE {
-                1
-            } else {
-                0
+        if !self.search_dialog.maximized {
+            let grow = Rect::new(
+                card.x - EDGE,
+                card.y - EDGE,
+                card.w + 2.0 * EDGE,
+                card.h + 2.0 * EDGE,
+            );
+            if !grow.contains(x, y) {
+                return None;
             }
-        };
-        let edge = (
-            side(x, card.x, card.right()),
-            side(y, card.y, card.bottom()),
-        );
-        if edge != (0, 0) {
-            return Some(DialogPart::Edge(edge.0, edge.1));
+            let side = |at: f32, low: f32, high: f32| {
+                if at < low + EDGE {
+                    -1
+                } else if at > high - EDGE {
+                    1
+                } else {
+                    0
+                }
+            };
+            let edge = (
+                side(x, card.x, card.right()),
+                side(y, card.y, card.bottom()),
+            );
+            if edge != (0, 0) {
+                return Some(DialogPart::Edge(edge.0, edge.1));
+            }
         }
         if parts.close.contains(x, y) {
             return Some(DialogPart::Close);
@@ -933,6 +949,9 @@ impl App {
 
     /// 拖动标题行：左上角移到 (`x`, `y`) 减去按下处 `grab`。
     pub(in crate::app) fn move_search_dialog(&mut self, x: f32, y: f32, grab: (f32, f32)) {
+        if self.search_dialog.maximized {
+            return;
+        }
         let rect = self.search_dialog_rect();
         let moved = Rect::new(x - grab.0, y - grab.1, rect.w, rect.h);
         self.search_dialog.frame = Some(clamp_dialog(moved, self.layout.window));
@@ -946,6 +965,9 @@ impl App {
         edge: (i8, i8),
         (from, rect): ((f32, f32), Rect),
     ) {
+        if self.search_dialog.maximized {
+            return;
+        }
         let (dx, dy) = (x - from.0, y - from.1);
         let (mut left, mut top, mut right, mut bottom) =
             (rect.x, rect.y, rect.right(), rect.bottom());

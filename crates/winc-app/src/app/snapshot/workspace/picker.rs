@@ -3,6 +3,25 @@
 
 use super::*;
 
+/// Ctrl+P 打开占满整个窗口的按文件名搜索；`Ctrl+J` / `Ctrl+K` 上下移动选中项。
+#[test]
+fn ctrl_p_opens_the_maximized_picker_and_ctrl_jk_moves() {
+    let dir = search_folder("picker-ctrl-jk");
+    let mut app = app_with(&dir, false);
+    app.run_action(crate::keymap::Action::QuickOpen);
+    assert!(app.overlays.picker.open && app.overlays.picker.maximized);
+    assert_eq!(app.layout.picker, app.layout.window);
+    assert!(app.overlays.picker.hits.len() >= 2);
+
+    app.overlays.picker.selected = 0;
+    app.pointer.modifiers = winit::keyboard::ModifiersState::CONTROL;
+    assert!(app.picker_nav("j"));
+    assert_eq!(app.overlays.picker.selected, 1);
+    assert!(app.picker_nav("k"));
+    assert_eq!(app.overlays.picker.selected, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn quick_open_finds_visited_ignored_files_without_listing_unvisited_ones() {
     let dir = sample_folder("picker-ignored-history");

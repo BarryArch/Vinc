@@ -61,6 +61,10 @@ pub enum Setting {
     EditorFont,
     /// 编辑区字号。
     EditorSize,
+    /// 补全列表字体。
+    CompletionFont,
+    /// 补全列表字号。
+    CompletionSize,
     /// 编辑区行高与字号之比（`editor.lineHeight`）。
     EditorLineHeight,
     /// 编辑区字重（`editor.fontWeight`）。
@@ -410,6 +414,8 @@ impl Setting {
             S::Language => "language",
             S::EditorFont => "editor.font",
             S::EditorSize => "editor.size",
+            S::CompletionFont => "editor.completionFont",
+            S::CompletionSize => "editor.completionSize",
             S::EditorLineHeight => "editor.lineHeight",
             S::EditorFontWeight => "editor.fontWeight",
             S::EditorLigatures => "editor.fontLigatures",
@@ -566,6 +572,8 @@ impl Setting {
             Setting::SystemTitleBar => t!("settings-system-title-bar"),
             Setting::EditorFont => t!("settings-editor-font"),
             Setting::EditorSize => t!("settings-editor-size"),
+            Setting::CompletionFont => t!("settings-completion-font"),
+            Setting::CompletionSize => t!("settings-completion-size"),
             Setting::EditorLineHeight => t!("settings-editor-line-height"),
             Setting::EditorFontWeight => t!("settings-editor-font-weight"),
             Setting::EditorLigatures => t!("settings-editor-ligatures"),
@@ -865,10 +873,12 @@ impl Setting {
     pub fn control(self) -> SettingControl {
         match self {
             Setting::EditorFont
+            | Setting::CompletionFont
             | Setting::UiFont
             | Setting::TerminalFont
             | Setting::MarkdownFont => SettingControl::Font,
             Setting::EditorSize
+            | Setting::CompletionSize
             | Setting::EditorLineHeight
             | Setting::EditorFontWeight
             | Setting::UiSize

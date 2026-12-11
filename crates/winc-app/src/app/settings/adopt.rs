@@ -19,6 +19,8 @@ impl App {
         let new = &self.config;
         let zoom = old.ui_zoom != new.ui_zoom;
         let fonts = (old.editor_font != new.editor_font || old.ui_font != new.ui_font)
+            || (old.completion_font != new.completion_font
+                || old.completion_size != new.completion_size)
             || (old.editor_size != new.editor_size || old.ui_size != new.ui_size)
             || (old.terminal_font != new.terminal_font || old.terminal_size != new.terminal_size)
             || (old.markdown_font != new.markdown_font || old.markdown_size != new.markdown_size)

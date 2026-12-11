@@ -943,6 +943,7 @@ impl App {
     fn broken_font(&self, page: SettingsPage) -> Option<(Setting, String)> {
         let fonts = [
             Setting::EditorFont,
+            Setting::CompletionFont,
             Setting::UiFont,
             Setting::TerminalFont,
             Setting::MarkdownFont,
@@ -956,6 +957,7 @@ impl App {
     /// 字体设置项 `setting` 在配置中的值：以逗号分隔的字体列表，未设置时为 `None`。
     pub(in crate::app) fn font_value(&self, setting: Setting) -> &Option<String> {
         match setting {
+            Setting::CompletionFont => &self.config.completion_font,
             Setting::UiFont => &self.config.ui_font,
             Setting::TerminalFont => &self.config.terminal_font,
             Setting::MarkdownFont => &self.config.markdown_font,
@@ -965,6 +967,7 @@ impl App {
 
     fn font_setting(&mut self, setting: Setting) -> &mut Option<String> {
         match setting {
+            Setting::CompletionFont => &mut self.config.completion_font,
             Setting::UiFont => &mut self.config.ui_font,
             Setting::TerminalFont => &mut self.config.terminal_font,
             Setting::MarkdownFont => &mut self.config.markdown_font,

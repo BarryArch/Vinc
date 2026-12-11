@@ -1439,6 +1439,7 @@ fn tree_tool_of(command: MenuCommand) -> Option<TreeTool> {
         MenuCommand::NewFile => TreeTool::NewFile,
         MenuCommand::NewFolder => TreeTool::NewFolder,
         MenuCommand::TreeRefresh => TreeTool::Refresh,
+        MenuCommand::TreeFindFiles => TreeTool::FindFiles,
         MenuCommand::TreeCollapseAll => TreeTool::CollapseAll,
         MenuCommand::TreeLocate => TreeTool::Locate,
         _ => return None,

@@ -842,6 +842,10 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
     let hovered = hovered || on_menu;
     let latex_auto = app.latex_tool_label();
     let (configured, placeholder) = match row.setting {
+        Setting::CompletionFont => (
+            app.config.completion_font.clone(),
+            t!("settings-font-default"),
+        ),
         Setting::UiFont => (app.config.ui_font.clone(), t!("settings-font-default")),
         Setting::TerminalFont => (
             app.config.terminal_font.clone(),

@@ -104,8 +104,8 @@ pub(crate) enum CaretShape {
 /// 取自调参：不小于位置历史保留的条数。
 const MAX_JUMP_STEPS: usize = 64;
 
-/// Windows、Linux 上默认留给应用的 `Ctrl` 组合：保存、撤销、新建、快速打开。
-const APP_KEYS: &str = "sznp";
+/// Windows、Linux 上默认留给应用的 `Ctrl` 组合：保存、撤销、新建、快速打开、查找。
+const APP_KEYS: &str = "sznpf";
 
 /// 按键 `key` 在模式 `mode` 下是否交给 Vim 层。
 ///

@@ -102,7 +102,7 @@ impl App {
                 {
                     self.close_picker();
                 } else {
-                    self.open_picker();
+                    self.open_file_picker_maximized();
                 }
             }
             // 和 `⌘P` 一样，已经在列符号时再按一次关掉。
@@ -472,6 +472,7 @@ impl App {
                 self.open_search_dialog()
             }
             FindInFiles => self.open_global_search(false),
+            OpenSearchPanel => self.open_global_search(false),
             OpenSearchDialog if self.focus.in_panel() => self.open_search_dialog_from_panel(),
             OpenSearchDialog => self.open_search_dialog(),
             ReplaceInFiles => self.open_global_search(true),

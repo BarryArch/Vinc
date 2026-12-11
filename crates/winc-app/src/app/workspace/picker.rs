@@ -146,6 +146,7 @@ impl App {
         }
 
         self.finish_name_input();
+        self.overlays.picker.maximized = false;
         self.overlays.picker.places = None;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
@@ -178,6 +179,16 @@ impl App {
         self.request_redraw();
     }
 
+    /// 从文件侧栏打开按文件名搜索，面板占满整个窗口。
+    pub(in crate::app) fn open_file_picker_maximized(&mut self) {
+        self.open_file_picker(false);
+        if self.overlays.picker.open {
+            self.overlays.picker.maximized = true;
+            self.relayout();
+            self.request_redraw();
+        }
+    }
+
     /// 关闭面板：释放查询结果，清除输入法组字，并将焦点交还表单或编辑区。
     ///
     /// 位置浮窗关闭后淡出：按关闭时的状态再绘制 100 ms（见 [`PlacesGhost`]）。
@@ -188,6 +199,7 @@ impl App {
         self.overlays.picker.goto = None;
         self.overlays.picker.index.forget_query();
         self.overlays.picker.open = false;
+        self.overlays.picker.maximized = false;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
@@ -244,6 +256,11 @@ impl App {
     pub(in crate::app) fn animate_picker(&mut self, size: (f32, f32)) {
         if !self.overlays.picker.open {
             self.overlays.picker.height = None;
+            self.overlays.picker.motion = None;
+            return;
+        }
+        if self.overlays.picker.maximized {
+            self.overlays.picker.height = Some((self.layout.picker.h, size));
             self.overlays.picker.motion = None;
             return;
         }
@@ -349,6 +366,9 @@ impl App {
     ///
     /// 滚动范围按该位置计算，不随动画逐帧变化。
     pub(crate) fn picker_rect(&self) -> Rect {
+        if self.overlays.picker.maximized {
+            return self.layout.window;
+        }
         let mut rect = self.layout.picker;
         if let Some((height, _)) = self.overlays.picker.height {
             rect.h = height;
@@ -838,6 +858,8 @@ pub struct Picker {
     pub(crate) index: FileIndex,
     /// 快速打开面板是否打开。
     pub(crate) open: bool,
+    /// 占满整个窗口：从文件侧栏的按钮打开按文件名搜索时使用。
+    pub(crate) maximized: bool,
     /// 面板打开时的当前文档；当前文档变化后关闭面板（见 `relayout`）。
     pub(crate) doc: Option<DocumentId>,
     /// 快速打开面板中的查询输入。
@@ -917,6 +939,7 @@ impl Default for Picker {
         Picker {
             index: FileIndex::default(),
             open: false,
+            maximized: false,
             doc: None,
             input: TextField::default(),
             hits: Vec::new(),

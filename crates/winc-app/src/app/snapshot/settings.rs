@@ -58,6 +58,24 @@ fn settings_is_a_modal_over_the_whole_window() {
 }
 
 #[test]
+fn ctrl_j_and_ctrl_k_move_between_settings() {
+    let dir = search_folder("settings-ctrl-jk");
+    let mut app = app_with(&dir, false);
+    app.open_settings();
+    app.pointer.modifiers = winit::keyboard::ModifiersState::CONTROL;
+    let start = app.settings.selected;
+    assert!(app.settings_nav_key("j"));
+    assert_ne!(app.settings.selected, start);
+    assert!(app.settings_nav_key("k"));
+    assert_eq!(app.settings.selected, start);
+    // 没有 Ctrl 时不占用 `j` / `k`。
+    app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
+    assert!(!app.settings_nav_key("j"));
+    app.close_settings();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn settings_keyboard_walks_every_item_and_adjusts() {
     let dir = search_folder("settings-keys");
     let mut app = app_with(&dir, false);

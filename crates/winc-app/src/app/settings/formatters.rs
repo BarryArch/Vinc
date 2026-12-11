@@ -513,6 +513,7 @@ impl App {
             | Setting::TerminalRightClick
             | Setting::UiFont
             | Setting::EditorFont
+            | Setting::CompletionFont
             | Setting::TerminalFont
             | Setting::MarkdownFont => {
                 let target = match setting {

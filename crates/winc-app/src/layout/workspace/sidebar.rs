@@ -12,6 +12,8 @@ pub enum TreeTool {
     NewFolder,
     /// 刷新目录。
     Refresh,
+    /// 在对话框中按文件名搜索文件。
+    FindFiles,
     /// 折叠所有目录。
     CollapseAll,
     /// 在文件树中定位当前文件。
@@ -20,10 +22,11 @@ pub enum TreeTool {
 
 impl TreeTool {
     /// 全部工具，顺序与工具栏从左到右的顺序一致。
-    pub const ALL: [TreeTool; 5] = [
+    pub const ALL: [TreeTool; 6] = [
         TreeTool::NewFile,
         TreeTool::NewFolder,
         TreeTool::Refresh,
+        TreeTool::FindFiles,
         TreeTool::CollapseAll,
         TreeTool::Locate,
     ];
@@ -34,6 +37,7 @@ impl TreeTool {
             TreeTool::NewFile => t!("workspace-tree-tool-new-file"),
             TreeTool::NewFolder => t!("workspace-tree-tool-new-folder"),
             TreeTool::Refresh => t!("workspace-tree-tool-refresh"),
+            TreeTool::FindFiles => t!("workspace-tree-tool-find-files"),
             TreeTool::CollapseAll => t!("workspace-tree-tool-collapse-all"),
             TreeTool::Locate => t!("workspace-tree-tool-locate"),
         }

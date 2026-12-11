@@ -43,6 +43,7 @@ pub const ACTIONS: &[Action] = {
         ToggleRegex,
         FilterLines,
         FindInFiles,
+        OpenSearchPanel,
         OpenSearchDialog,
         ReplaceInFiles,
         ReplaceAllInFiles,

@@ -1344,6 +1344,7 @@ impl App {
                     TreeTool::NewFile => MenuCommand::NewFile,
                     TreeTool::NewFolder => MenuCommand::NewFolder,
                     TreeTool::Refresh => MenuCommand::TreeRefresh,
+                    TreeTool::FindFiles => MenuCommand::TreeFindFiles,
                     TreeTool::CollapseAll => MenuCommand::TreeCollapseAll,
                     TreeTool::Locate => MenuCommand::TreeLocate,
                 };

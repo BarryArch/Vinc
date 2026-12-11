@@ -440,6 +440,8 @@ fn round_trips_through_json() {
     let config = Config {
         editor_font: Some("Menlo".to_string()),
         editor_size: Some(14.0),
+        completion_font: Some("Consolas".to_string()),
+        completion_size: Some(15.0),
         editor_line_height: Some(1.6),
         editor_font_weight: Some(500),
         editor_font_ligatures: Some(true),

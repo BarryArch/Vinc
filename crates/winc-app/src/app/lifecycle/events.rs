@@ -161,6 +161,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 列表中的字体逐个检查，提示第一个不可用的；终端字体与编辑区字体相同时不重复提示。
         let missing: Vec<String> = [
             ("editor.font", &self.config.editor_font, true),
+            ("editor.completionFont", &self.config.completion_font, true),
             ("ui.font", &self.config.ui_font, true),
             (
                 "terminal.font",

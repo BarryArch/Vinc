@@ -265,6 +265,7 @@ pub enum Action {
     ToggleRegex,
     FilterLines,
     FindInFiles,
+    OpenSearchPanel,
     OpenSearchDialog,
     ReplaceInFiles,
     ReplaceAllInFiles,
@@ -742,6 +743,7 @@ impl Action {
             ToggleRegex => t!("cmd-toggle-regex"),
             FilterLines => t!("cmd-filter-lines"),
             FindInFiles => t!("cmd-find-in-files"),
+            OpenSearchPanel => t!("cmd-open-search-panel"),
             OpenSearchDialog => t!("cmd-open-search-dialog"),
             ReplaceInFiles => t!("cmd-replace-in-files"),
             ReplaceAllInFiles => t!("cmd-replace-all-in-files"),
@@ -1063,8 +1065,8 @@ impl Action {
             | CompareWithSaved => Group::Edit,
             Find | Replace | FindNext | FindPrevious | HighlightWord | ClearWordHighlights
             | ReplaceOne | ReplaceAll | SelectAllMatches | ToggleCase | ToggleWord
-            | ToggleRegex | FilterLines | FindInFiles | OpenSearchDialog | ReplaceInFiles
-            | ReplaceAllInFiles | NextResult | PreviousResult => Group::Find,
+            | ToggleRegex | FilterLines | FindInFiles | OpenSearchPanel | OpenSearchDialog
+            | ReplaceInFiles | ReplaceAllInFiles | NextResult | PreviousResult => Group::Find,
             RenameFile
             | DeleteFile
             | DeleteFilePermanently

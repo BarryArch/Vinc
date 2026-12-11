@@ -73,6 +73,10 @@ impl App {
                 self.config.editor_line_height.unwrap_or(LINE_HEIGHT_RATIO),
                 Config::LINE_HEIGHT_RANGE,
             ),
+            Setting::CompletionSize => (
+                ViewFonts::of(&self.config).completion,
+                Config::EDITOR_SIZE_RANGE,
+            ),
             Setting::UiSize => (
                 self.config.ui_size.unwrap_or(UI_FONT),
                 Config::UI_SIZE_RANGE,
@@ -135,6 +139,11 @@ impl App {
             Setting::EditorLineHeight => {
                 let current = self.config.editor_line_height.unwrap_or(LINE_HEIGHT_RATIO);
                 self.config.editor_line_height = Some(step_line_height(current, up));
+                self.apply_font_sizes();
+            }
+            Setting::CompletionSize => {
+                let current = ViewFonts::of(&self.config).completion;
+                self.config.completion_size = Some(step(current, up, Config::EDITOR_SIZE_RANGE));
                 self.apply_font_sizes();
             }
             Setting::UiSize => {
