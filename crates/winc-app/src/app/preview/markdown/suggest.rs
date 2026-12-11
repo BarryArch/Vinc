@@ -34,6 +34,8 @@ pub(crate) enum Hit {
     Command(super::slash::Slash),
     /// 语言服务器候选。
     LanguageServer(crate::app::lsp::CompletionRow),
+    /// 当前缓冲区中出现过的词。
+    Word(String),
 }
 
 /// 补全的对象：链接地址，或 `/` 之后的命令名。
@@ -43,6 +45,8 @@ pub(crate) enum Kind {
     Command,
     /// 语言服务器补全。
     LanguageServer,
+    /// 当前缓冲区中的词。
+    Word,
 }
 
 /// 补全地址的状态。
@@ -55,7 +59,7 @@ pub(crate) struct Suggest {
     /// 选中的一项。
     pub(crate) selected: usize,
     /// 算出 `hits` 时的依据：已输入的地址和文件表的文件数；变了才重新筛选。
-    basis: Option<(String, usize)>,
+    basis: Option<(String, u64)>,
     /// 按 Esc 关掉的地址：光标离开这个地址之前不再列出。
     dismissed: Option<(DocumentId, usize)>,
     /// 上一次看到的文档版本：版本变了（在输入）才打开列表，只移动光标不打开。
@@ -90,7 +94,14 @@ impl App {
         if suggest.at.is_none() && suggest.dismissed.is_none() && suggest.seen == now {
             return;
         }
-        let Some((id, revision, start, kind, query)) = self.suggest_context() else {
+        // 语言服务器不可用时按当前缓冲区里出现过的词补全；Markdown 的链接与命令补全优先。
+        let context = self.suggest_context();
+        if context.is_none() && self.word_completion_applies() {
+            self.clear_other_suggest();
+            self.track_word_suggest();
+            return;
+        }
+        let Some((id, revision, start, kind, query)) = context else {
             let suggest = &mut self.preview.markdown.suggest;
             (suggest.at, suggest.dismissed, suggest.seen) = (None, None, now);
             return;
@@ -116,7 +127,7 @@ impl App {
                 self.prepare_index();
             }
         }
-        let basis = (query, self.overlays.picker.index.len());
+        let basis = (query, self.overlays.picker.index.len() as u64);
         let old = self.preview.markdown.suggest.basis.as_ref();
         if old == Some(&basis) {
             return;
@@ -125,7 +136,7 @@ impl App {
         let refiltered = old.is_some_and(|(query, _)| *query != basis.0);
         let mut unread = None;
         let hits = match kind {
-            Kind::LanguageServer => return,
+            Kind::LanguageServer | Kind::Word => return,
             Kind::Command => self.command_hits(&basis.0),
             Kind::Link(Target::Anchor) => self.heading_hits(&basis.0),
             Kind::Link(link) => match folder::split(&basis.0) {
@@ -150,6 +161,178 @@ impl App {
         if let Some(dir) = unread {
             self.read_link_folder(dir);
         }
+    }
+
+    /// 是否按当前缓冲区中的词补全：LSP 没有连接到当前文档、在编辑区输入文字时。
+    fn word_completion_applies(&self) -> bool {
+        if self.focus != Focus::Editor || !self.vim_typing() || self.lsp_renaming() {
+            return false;
+        }
+        // Markdown 有自己的链接与命令补全，不按词补全。
+        if self.markdown_writing() {
+            return false;
+        }
+        if !self.preedit_at(Focus::Editor).is_empty() {
+            return false;
+        }
+        let Some(doc) = self.editor.active() else {
+            return false;
+        };
+        doc.shows_text()
+            && doc.edits_text()
+            && !doc.lsp_attached()
+            && doc.selection.is_empty()
+            && doc.extra_selections().is_empty()
+    }
+
+    /// 按当前缓冲区里出现过的词更新补全列表；不在词中或没有候选时收起列表。
+    fn track_word_suggest(&mut self) {
+        let now = self.editor.active().map(|doc| (doc.id, doc.revision));
+        let Some((id, revision, start, prefix)) = self.word_suggest_context() else {
+            self.clear_word_suggest();
+            self.preview.markdown.suggest.seen = now;
+            return;
+        };
+        let (same, typed, dismissed) = {
+            let suggest = &mut self.preview.markdown.suggest;
+            let typed = suggest
+                .seen
+                .is_none_or(|(seen, old)| seen == id && old != revision);
+            suggest.seen = Some((id, revision));
+            (
+                suggest.at == Some((id, start, Kind::Word)),
+                typed,
+                suggest.dismissed == Some((id, start)),
+            )
+        };
+        if dismissed {
+            return;
+        }
+        // 只移动光标不打开列表：打开列表需要输入过。
+        if !same && !typed {
+            self.clear_word_suggest();
+            return;
+        }
+        if !same {
+            let suggest = &mut self.preview.markdown.suggest;
+            (suggest.at, suggest.selected, suggest.basis, suggest.first) =
+                (Some((id, start, Kind::Word)), 0, None, 0);
+        }
+        let basis = (prefix.clone(), revision);
+        if self.preview.markdown.suggest.basis.as_ref() == Some(&basis) {
+            return;
+        }
+        let refiltered = self
+            .preview
+            .markdown
+            .suggest
+            .basis
+            .as_ref()
+            .is_some_and(|(query, _)| *query != prefix);
+        let hits = self.word_hits(&prefix);
+        let suggest = &mut self.preview.markdown.suggest;
+        let selected = if refiltered { 0 } else { suggest.selected };
+        suggest.selected = selected.min(hits.len().saturating_sub(1));
+        if refiltered {
+            suggest.first = 0;
+        }
+        (suggest.hits, suggest.basis) = (hits, Some(basis));
+    }
+
+    /// 收起不是按词补全的列表；切到代码文档时 Markdown 的链接、命令补全不再适用。
+    fn clear_other_suggest(&mut self) {
+        if matches!(
+            self.preview.markdown.suggest.at,
+            None | Some((_, _, Kind::Word))
+        ) {
+            return;
+        }
+        let suggest = &mut self.preview.markdown.suggest;
+        (suggest.at, suggest.basis) = (None, None);
+        suggest.hits.clear();
+        self.hits.suggest_card = None;
+    }
+
+    /// 收起按词补全的列表；列表不是词补全时不做任何事。
+    fn clear_word_suggest(&mut self) {
+        if !matches!(self.preview.markdown.suggest.at, Some((_, _, Kind::Word))) {
+            return;
+        }
+        let suggest = &mut self.preview.markdown.suggest;
+        (suggest.at, suggest.basis) = (None, None);
+        suggest.hits.clear();
+        self.hits.suggest_card = None;
+    }
+
+    /// 返回光标处正在输入的词：文档、版本号、词的起点和已输入的词。
+    fn word_suggest_context(&self) -> Option<(DocumentId, u64, usize, String)> {
+        let doc = self.editor.active()?;
+        let rope = doc.text().rope()?;
+        let caret = doc.selection.head.min(rope.len_chars());
+        let mut start = caret;
+        while start > 0 {
+            let c = rope.char(start - 1);
+            if c.is_alphanumeric() || c == '_' {
+                start -= 1;
+            } else {
+                break;
+            }
+        }
+        let prefix = rope.slice(start..caret).to_string();
+        if prefix.chars().count() < 2 {
+            return None;
+        }
+        if !prefix.chars().any(|c| c.is_alphabetic() || c == '_') {
+            return None;
+        }
+        Some((doc.id, doc.revision, start, prefix))
+    }
+
+    /// 返回当前文档中以 `prefix` 开头（不区分大小写）的词，按名字排序。
+    fn word_hits(&self, prefix: &str) -> Vec<Hit> {
+        let Some(doc) = self.editor.active() else {
+            return Vec::new();
+        };
+        let Some(rope) = doc.text().rope() else {
+            return Vec::new();
+        };
+        let lower = prefix.to_lowercase();
+        let count = prefix.chars().count();
+        let mut found: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut word = String::new();
+        let push = |word: &mut String,
+                    found: &mut Vec<String>,
+                    seen: &mut std::collections::HashSet<String>| {
+            if word.chars().count() > count
+                && word.to_lowercase().starts_with(&lower)
+                && seen.insert(word.to_lowercase())
+            {
+                found.push(word.clone());
+            }
+            word.clear();
+        };
+        // 只看开头一段：极大的文件上每次输入都扫全文会明显卡顿。
+        for c in rope.chars().take(2_000_000) {
+            if c.is_alphanumeric() || c == '_' {
+                word.push(c);
+            } else {
+                push(&mut word, &mut found, &mut seen);
+                if found.len() >= 128 {
+                    break;
+                }
+            }
+        }
+        if found.len() < 128 {
+            push(&mut word, &mut found, &mut seen);
+        }
+        found.sort_by(|a, b| {
+            a.to_lowercase()
+                .cmp(&b.to_lowercase())
+                .then_with(|| a.cmp(b))
+        });
+        found.truncate(SUGGEST_ROWS);
+        found.into_iter().map(Hit::Word).collect()
     }
 
     /// 返回打开的目录中匹配 `query` 的文件，不含当前文档；`image` 为真时只返回图片。
@@ -236,12 +419,16 @@ impl App {
     /// 返回是否处理了这个键。
     ///
     /// 输入法正在组字、Vim 不在插入模式时不接管：按键交给输入法和 Vim。
-    pub(in crate::app) fn suggest_key(&mut self, key: &Key) -> bool {
+    pub(in crate::app) fn suggest_key(&mut self, key: &Key, base: &str) -> bool {
         let m = self.pointer.modifiers;
+        let ctrl = m.control_key() && !m.shift_key() && !m.alt_key() && !m.super_key();
         let modified = m.shift_key() || m.control_key() || m.alt_key() || m.super_key();
         let shown = self.hits.suggest_card.is_some();
         let composing = !self.preedit_at(Focus::Editor).is_empty();
-        if self.focus != Focus::Editor || !shown || modified || composing || !self.vim_typing() {
+        if self.focus != Focus::Editor || !shown || composing || !self.vim_typing() {
+            return false;
+        }
+        if !ctrl && modified {
             return false;
         }
         let suggest = &mut self.preview.markdown.suggest;
@@ -252,18 +439,40 @@ impl App {
         if n == 0 {
             return false;
         }
-        match key {
-            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) => {
-                let down = matches!(key, Key::Named(NamedKey::ArrowDown));
-                let step = if down { 1 } else { n - 1 };
-                suggest.selected = (suggest.selected + step) % n;
-                // 选中项移出可见范围时滚动列表。
-                let (selected, shown) = (suggest.selected, SUGGEST_VISIBLE.min(n));
-                suggest.first = suggest
-                    .first
-                    .min(selected)
-                    .max((selected + 1).saturating_sub(shown));
+        // `Ctrl-J` / `Ctrl-K` 与上下方向键相同；`Ctrl-J` 在部分平台上产生换行字符。
+        let nav = if ctrl {
+            match base {
+                "j" => Some(true),
+                "k" => Some(false),
+                _ => match key {
+                    Key::Character(c) if c == "\n" || c == "\r" => Some(true),
+                    Key::Named(NamedKey::Enter) => Some(true),
+                    _ => None,
+                },
             }
+        } else {
+            match key {
+                Key::Named(NamedKey::ArrowDown) => Some(true),
+                Key::Named(NamedKey::ArrowUp) => Some(false),
+                _ => None,
+            }
+        };
+        if let Some(down) = nav {
+            let step = if down { 1 } else { n - 1 };
+            suggest.selected = (suggest.selected + step) % n;
+            // 选中项移出可见范围时滚动列表。
+            let (selected, shown) = (suggest.selected, SUGGEST_VISIBLE.min(n));
+            suggest.first = suggest
+                .first
+                .min(selected)
+                .max((selected + 1).saturating_sub(shown));
+            self.request_redraw();
+            return true;
+        }
+        if ctrl {
+            return false;
+        }
+        match key {
             Key::Named(NamedKey::Enter | NamedKey::Tab) => {
                 let selected = suggest.selected;
                 self.accept_suggest(selected);
@@ -338,6 +547,28 @@ impl App {
         if self.editor.active().is_none_or(|d| d.id != id) {
             return;
         }
+        // 缓冲区中的词：替换已输入的前缀。
+        if let Hit::Word(word) = &hit {
+            let Some(doc) = self.editor.active() else {
+                return;
+            };
+            let Some(rope) = doc.text().rope() else {
+                return;
+            };
+            let caret = doc.selection.head.min(rope.len_chars());
+            let end = start + word.chars().count();
+            let word = word.clone();
+            if let Some(doc) = self.editor.active_mut() {
+                doc.selection = winc_core::Selection::new(start, caret);
+            }
+            self.run(winc_editor::Command::Paste(word));
+            if let Some(doc) = self.editor.active_mut() {
+                doc.selection = winc_core::Selection::point(end);
+            }
+            self.preview.markdown.suggest.dismissed = Some((id, start));
+            self.request_redraw();
+            return;
+        }
         // 命令从 `/` 起替换。
         if let Hit::Command(command) = hit {
             self.run_slash(command, start.saturating_sub(1));
@@ -370,7 +601,7 @@ impl App {
                 format!("{typed}{name}{}", if *folder { "/" } else { "" })
             }
             Hit::Heading(_, _, slug) => format!("#{slug}"),
-            Hit::Command(_) | Hit::LanguageServer(..) => return,
+            Hit::Command(_) | Hit::LanguageServer(..) | Hit::Word(_) => return,
         };
         let open = matches!(hit, Hit::Entry(_, _, true));
         let caret = doc.selection.head.min(rope.len_chars());

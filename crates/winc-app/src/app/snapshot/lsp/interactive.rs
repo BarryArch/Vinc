@@ -147,7 +147,7 @@ fn lsp_completion_filters_locally_and_undoes_as_one_edit() {
         1
     );
     paint(&mut app);
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab), ""));
     wait_for(&mut app, |app| {
         text(app).starts_with("// imported\nfn mainland(")
     });
@@ -170,7 +170,7 @@ fn lsp_completion_inserts_before_the_resolve_response() {
     app.run(Command::Insert("l".into()));
     idle(&mut app);
     paint(&mut app);
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab), ""));
     assert!(text(&app).starts_with("fn mainland("));
     // 解析的应答尚未处理时继续输入，附加修改需要映射过这次输入。
     app.run(Command::Insert("(".into()));
@@ -192,14 +192,14 @@ fn lsp_completion_applies_every_pending_resolve() {
     app.run(Command::Insert("l".into()));
     idle(&mut app);
     paint(&mut app);
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab), ""));
     app.jump_to(1, 4, 0);
     app.run(Command::Insert("main".into()));
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
     paint(&mut app);
     // 第一项是 `main_other`，没有指定编辑范围，替换已输入的前缀。
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab), ""));
     assert!(text(&app).starts_with("fn mainland() {\n    main_otherprintln!"));
     wait_for(&mut app, |app| {
         text(app).starts_with("// imported\n// imported\nfn mainland() {\n    main_other")
@@ -215,7 +215,7 @@ fn lsp_completion_resolve_after_an_unchanged_name_undoes_alone() {
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 1);
     paint(&mut app);
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab), ""));
     wait_for(&mut app, |app| {
         text(app).starts_with("// imported\nfn main_other(")
     });
@@ -234,7 +234,7 @@ pub(super) fn doc_texts(app: &App) -> Vec<String> {
 /// 按一次方向键并推进选中项的计时，不越过获取说明前的停留时间。
 pub(super) fn step(app: &mut App, key: NamedKey) {
     paint(app);
-    assert!(app.suggest_key(&winit::keyboard::Key::Named(key)));
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(key), ""));
     app.lsp_feature_tick(Instant::now());
 }
 

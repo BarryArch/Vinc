@@ -306,7 +306,7 @@ fn lsp_rename_keeps_completion_edits_arriving_meanwhile() {
     app.run(Command::Insert("l".into()));
     super::interactive::idle(&mut app);
     paint(&mut app);
-    assert!(app.suggest_key(&Key::Named(NamedKey::Tab)));
+    assert!(app.suggest_key(&Key::Named(NamedKey::Tab), ""));
     assert!(text(&app).starts_with("fn mainland("));
     // 解析的应答在 0.5 秒后到达，此时正在重命名。
     open_rename(&mut app);

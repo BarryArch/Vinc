@@ -246,6 +246,7 @@ fn link_paths_are_suggested_while_typing() {
                 Hit::Heading(_, _, slug) => format!("#{slug}"),
                 Hit::Command(command) => format!("/{}", command.label()),
                 Hit::LanguageServer(row) => row.label.clone(),
+                Hit::Word(word) => word.clone(),
             })
             .collect()
     };
@@ -254,23 +255,23 @@ fn link_paths_are_suggested_while_typing() {
     assert_eq!(listed(&app), ["docs/guide.md"]);
     paint(&mut app);
     shoot_if_asked(&mut app, "md-suggest");
-    assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+    assert!(app.suggest_key(&Key::Named(NamedKey::Enter), ""));
     assert_eq!(marked(&app), "见 [指南](docs/guide.md)|");
 
     // 图片只列图片。列表绘制之前按键交给编辑区。
     typed(&mut app, "\n![](");
     assert_eq!(listed(&app), ["docs/img/shot.png"]);
-    assert!(!app.suggest_key(&Key::Named(NamedKey::Escape)));
+    assert!(!app.suggest_key(&Key::Named(NamedKey::Escape), ""));
     paint(&mut app);
     // 带修饰键的按键不接管：⇧Tab、⇧↩ 交给编辑区。
     app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
-    assert!(!app.suggest_key(&Key::Named(NamedKey::Tab)));
+    assert!(!app.suggest_key(&Key::Named(NamedKey::Tab), ""));
     app.pointer.modifiers = Default::default();
     // Esc 关掉以后，在这个地址里继续输入也不再列出。
-    assert!(app.suggest_key(&Key::Named(NamedKey::Escape)));
+    assert!(app.suggest_key(&Key::Named(NamedKey::Escape), ""));
     typed(&mut app, "d");
     assert!(app.preview.markdown.suggest.at.is_none());
-    assert!(!app.suggest_key(&Key::Named(NamedKey::Enter)));
+    assert!(!app.suggest_key(&Key::Named(NamedKey::Enter), ""));
     // 只是把光标移进已有的地址里不列出。
     typed(&mut app, ")");
     put_caret(&mut app, "guide", true);
@@ -281,7 +282,7 @@ fn link_paths_are_suggested_while_typing() {
     typed(&mut app, "\n\n## 安装步骤\n\n见 [安装](#安装");
     assert_eq!(listed(&app), ["#安装步骤"]);
     paint(&mut app);
-    assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+    assert!(app.suggest_key(&Key::Named(NamedKey::Enter), ""));
     assert!(
         marked(&app).contains("见 [安装](#安装步骤)|"),
         "{}",
@@ -292,7 +293,7 @@ fn link_paths_are_suggested_while_typing() {
     typed(&mut app, "\n[](");
     assert!(listed(&app).len() > 1);
     paint(&mut app);
-    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown)));
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown), ""));
     assert_eq!(app.preview.markdown.suggest.selected, 1);
     typed(&mut app, "d");
     assert_eq!(app.preview.markdown.suggest.selected, 0);
@@ -340,7 +341,7 @@ fn link_paths_complete_folder_by_folder() {
     };
     let enter = |app: &mut App| {
         paint(app);
-        assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+        assert!(app.suggest_key(&Key::Named(NamedKey::Enter), ""));
         track(app);
     };
 

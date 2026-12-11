@@ -4,6 +4,7 @@
 use super::*;
 
 mod compare;
+mod completion;
 mod control_keys;
 pub(super) mod cursors;
 pub(super) mod editing;

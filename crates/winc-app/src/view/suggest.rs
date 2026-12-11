@@ -129,6 +129,13 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
                 let at = (column + (ICON - crate::icons::FOLDER_WIDTH) / 2.0, cy - 6.0);
                 crate::icons::folder(frame, at, false, color, clip);
             }
+            // 缓冲区中的词使用变量的图标。
+            Hit::Word(_) => {
+                let kind = winc_editor::symbols::SymbolKind::Variable;
+                let (glyph, color) = super::workspace::outline::symbol_look(p, kind);
+                let color = if i == selected { dim } else { color };
+                icons::symbol(frame, (column, cy - 7.5), glyph, color, clip);
+            }
             // 标题使用 Markdown 文件的图标。
             _ => {
                 let (glyph, colors) =
@@ -192,6 +199,7 @@ fn row_texts(hit: &Hit) -> (Cow<'_, str>, &str, Cow<'_, str>) {
         },
         Hit::Entry(name, ..) => (name.as_str().into(), "", "".into()),
         Hit::Heading(level, text, _) => (text.as_str().into(), "", format!("H{level}").into()),
+        Hit::Word(word) => (word.as_str().into(), "", "".into()),
         Hit::LanguageServer(row) => (
             row.label.as_str().into(),
             row.suffix.as_str(),
