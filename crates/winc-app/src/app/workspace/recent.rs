@@ -226,6 +226,22 @@ impl App {
         recent_parents(&self.state.recent, |path| self.recent_title(path))
     }
 
+    /// 返回最近文件 `file` 显示的名称：从快捷方式打开的文件显示快捷方式的名字，其余显示文件
+    /// 名。
+    pub(crate) fn recent_file_title(&self, file: &Path) -> String {
+        (self.state.recent_alias(file)).map_or_else(
+            || winc_editor::display_name(file).into_owned(),
+            str::to_owned,
+        )
+    }
+
+    /// 返回最近文件的副标题，按 [`Self::recent_file_title`] 区分同名文件。
+    pub(crate) fn recent_file_parents(&self) -> Vec<Parent> {
+        recent_parents(&self.state.recent_files, |path| {
+            self.recent_file_title(path)
+        })
+    }
+
     /// 记下第 `index` 个标签的文件此刻打开，稍后随现场一并写入最近文件（见
     /// [`Self::take_recent_files`]），切换标签不必每次写状态文件。预览标签、比较和终端不记。
     pub(in crate::app) fn queue_recent_file(&mut self, index: usize) {
@@ -302,7 +318,7 @@ impl App {
     fn recent_entry_label(&self, index: usize) -> Option<(String, String)> {
         match self.recent_entry(index)? {
             Recent::Folder(folder) => Some((self.recent_title(folder), folder_label(folder).1)),
-            Recent::File(file) => Some(folder_label(file)),
+            Recent::File(file) => Some((self.recent_file_title(file), folder_label(file).1)),
         }
     }
 

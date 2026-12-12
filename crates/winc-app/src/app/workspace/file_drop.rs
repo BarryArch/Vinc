@@ -1,7 +1,8 @@
 //! 处理从系统文件管理器等来源，以及从另一个窗口的文件树拖入窗口的文件和目录。
 //!
 //! 拖动经过窗口时标出落点：文件树上复制进落点所在的目录，终端上输入转义后的路径，其他位置打开。
-//! 另一个窗口的文件树拖来的项只放进文件树或终端，规则同窗口内拖动（见 `tree_drag.rs`）。
+//! Windows 快捷方式先换成它指向的目录或文件，再按落点处理。另一个窗口的文件树拖来的项只放进
+//! 文件树或终端，规则同窗口内拖动（见 `tree_drag.rs`）。
 //!
 //! 系统只在拖入窗口、拖出窗口和松手时各通知一次（`HoveredFile`、`HoveredFileCancelled`、
 //! `DroppedFile`），拖动移动过程中既没有通知也没有鼠标移动事件。经过窗口期间按 [`POLL`] 的间隔
@@ -176,20 +177,27 @@ impl App {
 
     /// 处理在 (`x`, `y`) 处放下的外部文件或目录 `path`，按 [`Self::drop_zone`] 的结果选择处理方式。
     ///
-    /// 可以加为附加目录的目录先按设置询问或添加（见 [`App::drop_folder`]）。
+    /// Windows 快捷方式按它指向的目录或文件处理，最近列表中的名称沿用快捷方式的名字（见
+    /// [`Self::shortcut`]）。可以加为附加目录的目录先按设置询问或添加（见 [`App::drop_folder`]）。
     pub(in crate::app) fn drop_file_at(&mut self, path: &Path, x: f32, y: f32) {
+        let shortcut = self.shortcut(path);
+        let (target, name) = match &shortcut {
+            Some((target, name)) => (target.as_path(), Some(name.as_str())),
+            None => (path, None),
+        };
         let into = match self.drop_zone(x, y) {
             DropZone::Tree(dir) => Some(dir),
             DropZone::Terminal(group) => {
-                self.drop_path_on_terminal(group, path);
+                self.drop_path_on_terminal(group, target);
                 return;
             }
             DropZone::Open(Some(PaneDrop {
                 pane,
                 edge: Some(edge),
-            })) if winc_backend::fs::is_file(path) => {
-                self.open_dropped_in_split(path, pane, edge);
-                self.note_opened_file(path);
+            })) if winc_backend::fs::is_file(target) => {
+                self.open_dropped_in_split(target, pane, edge);
+                self.note_opened_file(target);
+                self.name_shortcut_target(target, name);
                 return;
             }
             DropZone::Open(drop) => {
@@ -199,7 +207,39 @@ impl App {
                 None
             }
         };
-        self.drop_folder(path, into);
+        self.drop_folder(target, into);
+        self.name_shortcut_target(target, name);
+    }
+
+    /// 拖入的文件 `path` 是 Windows 快捷方式时，返回它指向的路径和快捷方式的名字；否则返回
+    /// `None`。
+    #[cfg(windows)]
+    fn shortcut(&self, path: &Path) -> Option<(PathBuf, String)> {
+        let target = crate::windows::shortcut_target(path)?;
+        let name = path.file_stem().map_or_else(
+            || winc_editor::display_name(path).into_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        Some((target, name))
+    }
+
+    /// 其他平台上没有 Windows 快捷方式。
+    #[cfg(not(windows))]
+    fn shortcut(&self, _path: &Path) -> Option<(PathBuf, String)> {
+        None
+    }
+
+    /// 从快捷方式打开的目标 `target` 在最近列表中以快捷方式的名字 `name` 显示。
+    ///
+    /// 目标还没有进入最近列表时（例如目录的打开方式尚待确认）先记下别名，进入列表后即可见；
+    /// 之后没有再进入列表的别名随最近列表一并丢弃。
+    fn name_shortcut_target(&mut self, target: &Path, name: Option<&str>) {
+        let Some(name) = name else {
+            return;
+        };
+        let (target, name) = (self.editor.document_path(target), name.to_owned());
+        self.update_state(move |state| state.set_recent_alias(&target, &name));
+        self.refresh_recent_view();
     }
 
     /// 按落点处理放下的 `path`：`into` 是文件树上的目标目录，为 `None` 时落在编辑区。

@@ -666,6 +666,7 @@ fn recent_times_and_names_round_trip_and_outlive_clearing() {
     state.remember_file(file, 12);
     state.set_recent_alias(plain, "  笔记  ");
     state.set_recent_alias(group, "组");
+    state.set_recent_alias(file, "快捷方式");
     state.rename_folder(plain, moved);
     let text = state.to_json();
     let mut state = State::parse(&text);
@@ -674,6 +675,7 @@ fn recent_times_and_names_round_trip_and_outlive_clearing() {
     assert_eq!(state.recent_opened(moved, true), Some(11));
     assert_eq!(state.recent_opened(Path::new("/old.rs"), false), None);
     assert_eq!(state.recent_alias(moved), Some("笔记"));
+    assert_eq!(state.recent_alias(file), Some("快捷方式"));
     // 目录组的名字记在现场中，旧版本也能读到。
     assert_eq!(
         state.session_for(group).unwrap().name.as_deref(),
@@ -685,6 +687,7 @@ fn recent_times_and_names_round_trip_and_outlive_clearing() {
     assert!(state.recent.is_empty() && state.recent_files.is_empty());
     assert_eq!(state.recent_alias(group), Some("组"));
     assert_eq!(state.recent_alias(moved), None);
+    assert_eq!(state.recent_alias(file), None);
     assert!(!state.to_json().contains("recentFolderOpened"));
 }
 

@@ -1098,7 +1098,7 @@ fn draw_folder_rows(
     let mut hits = Vec::new();
     let scroll = drawn_scroll(app.overlays.picker.scroll);
     let parents = app.recent_folder_parents();
-    let file_parents = crate::app::parents(&app.state.recent_files);
+    let file_parents = app.recent_file_parents();
     for i in parts.visible(scroll, app.overlays.picker.hits.len()) {
         let index = app.overlays.picker.hits[i];
         let entry = app.recent_entry(index);
@@ -1140,9 +1140,14 @@ fn draw_folder_rows(
                 app.recent_title(folder)
             }
             Recent::File(file) => {
-                let name = winc_editor::display_name(file).into_owned();
-                draw_file_icon(frame, p, (row.x + PICKER_ICON_X, cy), &name, clip);
-                name
+                draw_file_icon(
+                    frame,
+                    p,
+                    (row.x + PICKER_ICON_X, cy),
+                    &winc_editor::display_name(file),
+                    clip,
+                );
+                app.recent_file_title(file)
             }
         };
 

@@ -9,7 +9,9 @@ pub(super) struct RecentDetails {
     folder_times: BTreeMap<PathBuf, u64>,
     /// 最近文件的打开时间，同上。
     file_times: BTreeMap<PathBuf, u64>,
-    /// 目录、项目文件和远端目录的别名；目录组的名字记在现场中。
+    /// 最近列表中的目录、文件和项目文件的别名；目录组的名字记在现场中。
+    ///
+    /// 从快捷方式打开的目录和文件以快捷方式的名字显示（见 [`State::set_recent_alias`]）。
     aliases: BTreeMap<PathBuf, String>,
 }
 
@@ -75,35 +77,35 @@ impl State {
         }
     }
 
-    /// 返回目录 `folder` 的别名；目录组返回现场中的组名。
-    pub fn recent_alias(&self, folder: &Path) -> Option<&str> {
-        if let Some(alias) = self.recent_details.aliases.get(folder) {
+    /// 返回最近列表中的目录或文件 `path` 的别名；目录组返回现场中的组名。
+    pub fn recent_alias(&self, path: &Path) -> Option<&str> {
+        if let Some(alias) = self.recent_details.aliases.get(path) {
             return Some(alias);
         }
-        let session = self.session_for(folder)?;
+        let session = self.session_for(path)?;
         let group = session.project.is_none() && !session.folders.is_empty();
         session.name.as_deref().filter(|_| group)
     }
 
-    /// 把目录 `folder` 的别名设为 `name`，空白时清除；目录组的名字记在现场中，旧版本也能读到。
+    /// 把目录或文件 `path` 的别名设为 `name`，空白时清除；目录组的名字记在现场中，旧版本也能
+    /// 读到。
     ///
-    /// 只给最近列表中或有现场的目录起名，打开过的目录都有现场。
-    pub fn set_recent_alias(&mut self, folder: &Path, name: &str) {
+    /// 目录和文件都在最近列表中，名称随这一条记录显示；尚未进入列表的目标也可以先起名，之后
+    /// 随记录出现，长时间没有再进入列表时由 [`Self::prune_recent_details`] 丢弃。
+    pub fn set_recent_alias(&mut self, path: &Path, name: &str) {
         let name: String = name.trim().chars().take(ALIAS_LENGTH).collect();
         let name = (!name.is_empty()).then_some(name);
-        let session = self.sessions.iter_mut().find(|s| s.folder == folder);
+        let session = self.sessions.iter_mut().find(|s| s.folder == path);
         if let Some(session) = session
             && session.project.is_none()
             && !session.folders.is_empty()
         {
             session.name = name;
-            self.recent_details.aliases.remove(folder);
+            self.recent_details.aliases.remove(path);
         } else if let Some(name) = name {
-            if self.recent.iter().any(|path| path == folder) || self.session_for(folder).is_some() {
-                (self.recent_details.aliases).insert(folder.to_path_buf(), name);
-            }
+            (self.recent_details.aliases).insert(path.to_path_buf(), name);
         } else {
-            self.recent_details.aliases.remove(folder);
+            self.recent_details.aliases.remove(path);
         }
     }
 
@@ -125,7 +127,9 @@ impl State {
         (details.folder_times).retain(|path, _| self.recent.contains(path));
         (details.file_times).retain(|path, _| self.recent_files.contains(path));
         details.aliases.retain(|path, _| {
-            self.recent.contains(path) || self.sessions.iter().any(|s| s.folder == *path)
+            self.recent.contains(path)
+                || self.recent_files.contains(path)
+                || self.sessions.iter().any(|s| s.folder == *path)
         });
     }
 

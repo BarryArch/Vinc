@@ -23,6 +23,8 @@ mod search_open;
 mod search_tree;
 pub(super) mod selection;
 pub(super) mod session;
+#[cfg(windows)]
+mod shortcuts;
 pub(super) mod tab_selection;
 pub(super) mod tabs;
 pub(super) mod tree;

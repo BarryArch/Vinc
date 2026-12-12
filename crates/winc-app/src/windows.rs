@@ -1,6 +1,6 @@
 //! Windows 上交由系统的操作，读取的系统设置，任务栏的跳转列表，在文件管理器中显示文件，
-//! 文件对话框的拥有者，按屏幕刷新绘制动画的显示链接，启动时的窗口遮蔽，以及文件拖进拖出时的
-//! 鼠标位置、鼠标下的窗口和系统拖放。
+//! Windows 快捷方式的目标，文件对话框的拥有者，按屏幕刷新绘制动画的显示链接，启动时的窗口
+//! 遮蔽，以及文件拖进拖出时的鼠标位置、鼠标下的窗口和系统拖放。
 
 mod browser;
 mod cloak;
@@ -13,6 +13,7 @@ mod file_dialog;
 mod jump_list;
 mod pointer;
 mod reveal;
+mod shortcut;
 mod touch;
 
 pub(crate) use browser::open_in_browser;
@@ -25,6 +26,9 @@ pub use file_dialog::{DialogOwner, MainWindow, raise_file_dialog};
 pub use jump_list::sync_jump_list;
 pub use pointer::{mouse_location, topmost_at_cursor};
 pub use reveal::reveal_in_file_manager;
+#[cfg(test)]
+pub(crate) use shortcut::create_shortcut;
+pub use shortcut::shortcut_target;
 pub use touch::{WindowHitTest, WindowInput};
 
 use std::io;

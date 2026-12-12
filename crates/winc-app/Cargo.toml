@@ -72,6 +72,7 @@ sha2 = { version = "0.10", default-features = false }
 windows = { version = "0.62", default-features = false, features = [
     "std",
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
