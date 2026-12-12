@@ -136,7 +136,7 @@ fn detection_writes_nothing() {
     let configs = detected_run_configs(&root);
     assert_eq!(configs[0].name, "build");
     assert_eq!(configs[0].command, "go build ./...");
-    assert!(!root.join(".winc").exists());
+    assert!(!root.join(".cache").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }
 

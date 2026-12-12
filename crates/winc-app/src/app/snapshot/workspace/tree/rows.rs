@@ -298,7 +298,7 @@ fn tree_sort_order_setting_resorts_open_file_tree_and_resets_to_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 排除的条目：设置页填写的规则替换默认名单，保存项目的 `.winc/config.json` 后追加其中的
+/// 排除的条目：设置页填写的规则替换默认名单，保存项目的 `.cache/config.json` 后追加其中的
 /// 规则；文件树和快速打开随即重新列出，恢复默认后回到默认名单。
 #[test]
 fn excluded_files_follow_the_setting_and_the_project_config() {
@@ -308,7 +308,7 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
         ".git/HEAD",
         "build/out.txt",
         "src/main.rs",
-        ".winc/config.json",
+        ".cache/config.json",
     ] {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), "{}").unwrap();
@@ -330,25 +330,25 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
         (rows, files)
     };
     let (rows, files) = listed(&mut app);
-    assert_eq!(rows, [".winc", "build", "src"]);
-    assert_eq!(files, [".winc/config.json", "build/out.txt", "src/main.rs"]);
+    assert_eq!(rows, [".cache", "build", "src"]);
+    assert_eq!(files, [".cache/config.json", "build/out.txt", "src/main.rs"]);
 
     app.open_settings();
     app.settings_show_page(SettingsPage::Files);
     app.settings_start_editing(Setting::FilesExclude);
     app.edit_field(|f| {
         f.select_all();
-        f.insert("build, .winc")
+        f.insert("build, .cache")
     });
     app.settings_commit_field();
-    let patterns = ["build", ".winc"].map(String::from);
+    let patterns = ["build", ".cache"].map(String::from);
     assert_eq!(app.config.files_exclude.as_deref(), Some(&patterns[..]));
     let (rows, files) = listed(&mut app);
     assert_eq!(rows, [".git", "src"]);
     assert_eq!(files, [".git/HEAD", "src/main.rs"]);
 
     app.close_settings();
-    app.open_path(&root.join(".winc/config.json"));
+    app.open_path(&root.join(".cache/config.json"));
     let config = app.editor.active().unwrap().id;
     app.run_action(crate::keymap::Action::SelectAll);
     let text = r#"{ "files": { "exclude": ["src"] } }"#;
@@ -357,14 +357,14 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
     // 打开过的配置文件仍作为最近打开的文件列出。
     let (rows, files) = listed(&mut app);
     assert_eq!(rows, [".git"]);
-    assert_eq!(files, [".git/HEAD", ".winc/config.json"]);
+    assert_eq!(files, [".cache/config.json", ".git/HEAD"]);
 
     app.settings_reset(Setting::FilesExclude);
     assert_eq!(app.config.files_exclude, None);
     let (rows, files) = listed(&mut app);
-    // 打开配置文件时展开了 `.winc`。
-    assert_eq!(rows, [".winc", "config.json", "build"]);
-    assert_eq!(files, [".winc/config.json", "build/out.txt"]);
+    // 打开配置文件时展开了 `.cache`。
+    assert_eq!(rows, [".cache", "config.json", "build"]);
+    assert_eq!(files, [".cache/config.json", "build/out.txt"]);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,4 +1,4 @@
-//! 排除的条目（`files.exclude`）：按用户配置和各目录的项目配置（`.winc/config.json`）为打开的
+//! 排除的条目（`files.exclude`）：按用户配置和各目录的项目配置（`.cache/config.json`）为打开的
 //! 各个目录登记规则（见 [`set_exclude`]），规则变化后重新列出文件树、文件表和搜索结果。
 
 use winc_config::project_config_path;

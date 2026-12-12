@@ -22,8 +22,8 @@ fn themed_app_with_configs(
     dark: bool,
 ) -> (App, std::path::PathBuf, std::path::PathBuf) {
     let dir = sample_folder(name);
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
-    std::fs::write(dir.join(".winc/run.json"), FILE).unwrap();
+    std::fs::create_dir_all(dir.join(".cache")).unwrap();
+    std::fs::write(dir.join(".cache/run.json"), FILE).unwrap();
     let mut app = app_with(&dir.join("short.rs"), dark);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();
@@ -241,7 +241,7 @@ fn editing_creates_the_file_on_request() {
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();
-    assert!(!dir.join(".winc").exists(), "不主动往项目里写文件");
+    assert!(!dir.join(".cache").exists(), "不主动往项目里写文件");
     assert!(
         app.run.detected,
         "样例目录有 Cargo.toml，直接列出识别到的命令"
@@ -249,7 +249,7 @@ fn editing_creates_the_file_on_request() {
     assert_eq!(app.run.current().unwrap().command, "cargo check");
 
     app.edit_run_configs();
-    assert!(dir.join(".winc/run.json").is_file());
+    assert!(dir.join(".cache/run.json").is_file());
     assert!(!app.run.list.is_empty());
     let root = app.editor.root().unwrap().to_path_buf();
     let config = app.run.current().unwrap();
@@ -366,18 +366,18 @@ fn detected_commands_run_without_a_file() {
     let name = app.run.current().unwrap().name.clone();
     run_current(&mut app);
     assert_eq!(app.terminal.tabs[0].label(), name);
-    assert!(!dir.join(".winc").exists());
+    assert!(!dir.join(".cache").exists());
     assert!(app.sent_to_helper(&log).iter().any(|m| matches!(
         m,
         ToHelper::Spawn { banner, .. } if String::from_utf8_lossy(banner).contains("cargo check")
     )));
 
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
-    std::fs::write(dir.join(".winc/run.json"), FILE).unwrap();
+    std::fs::create_dir_all(dir.join(".cache")).unwrap();
+    std::fs::write(dir.join(".cache/run.json"), FILE).unwrap();
     app.reload_run_configs();
     assert!(!app.run.detected);
     assert_eq!(app.run.list.len(), 2);
-    std::fs::write(dir.join(".winc/run.json"), "{}").unwrap();
+    std::fs::write(dir.join(".cache/run.json"), "{}").unwrap();
     app.reload_run_configs();
     assert!(app.run.list.is_empty());
     clean(&dir);
@@ -388,7 +388,7 @@ fn detected_commands_run_without_a_file() {
 #[ignore = "需要真实的辅助进程，手动运行"]
 fn a_configuration_runs_in_a_real_terminal() {
     let dir = sample_folder("run-real");
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".cache")).unwrap();
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let file = r#"{"configurations": [{
         "name": "real",
@@ -397,7 +397,7 @@ fn a_configuration_runs_in_a_real_terminal() {
         "cwd": "sub",
         "env": {"RUN_TEST_VALUE": "from-config"}
     }]}"#;
-    std::fs::write(dir.join(".winc/run.json"), file).unwrap();
+    std::fs::write(dir.join(".cache/run.json"), file).unwrap();
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
     app.reload_run_configs();

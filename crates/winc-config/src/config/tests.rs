@@ -404,7 +404,7 @@ fn project_configs_only_read_the_format_and_files_sections() {
     let dir = std::env::temp_dir().join(format!("winc-project-config-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(Config::load_project(&dir).is_none());
-    std::fs::create_dir_all(dir.join(".winc")).unwrap();
+    std::fs::create_dir_all(dir.join(".cache")).unwrap();
     std::fs::write(
         project_config_path(&dir),
         r#"{"format": {"onSave": false}}"#,

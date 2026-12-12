@@ -1171,7 +1171,7 @@ fn local_only_actions_are_not_offered_on_a_remote_host() {
         );
     }
     assert!(app.run.list.is_empty());
-    assert!(!dir.join(".winc").exists());
+    assert!(!dir.join(".cache").exists());
     app.config.terminal_enabled = Some(false);
 
     // 远端的网页文件没有「在浏览器中打开」；本机的有。
