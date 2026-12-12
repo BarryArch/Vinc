@@ -60,7 +60,8 @@ pub const SERVERS: &[Server] = &[
     },
     Server {
         name: "clangd",
-        args: &[],
+        // 补全时不要自动插入头文件（`#include`）；需要时由用户自己添加。
+        args: &["--header-insertion=never"],
         languages: &["c", "cpp"],
         version: Some(&["--version"]),
     },

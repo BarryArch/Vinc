@@ -38,6 +38,14 @@ fn servers_spell_their_commands_and_version_queries() {
         find("pyright-langserver").command_line(),
         "pyright-langserver --stdio"
     );
+    assert_eq!(
+        find("clangd").command_line(),
+        "clangd --header-insertion=never"
+    );
+    assert_eq!(
+        server_with_command("cpp", "clangd --header-insertion=never").map(|server| server.name),
+        Some("clangd")
+    );
     assert_eq!(find("gopls").version, Some(&["version"][..]));
     // 设置中写入的命令按内置服务器识别，参数不同即为自定义命令。
     let pyright = server_with_command("python", " pyright-langserver --stdio ");
