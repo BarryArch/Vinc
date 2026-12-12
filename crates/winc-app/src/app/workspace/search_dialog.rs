@@ -218,6 +218,12 @@ impl App {
         self.open_search_dialog_with(seed);
     }
 
+    /// 打开占满整个窗口的对话框，查询预填当前选区或光标所在的词。
+    pub(in crate::app) fn open_search_dialog_maximized(&mut self) {
+        let seed = self.files_search_seed();
+        self.open_search_dialog_with_mode(seed, true);
+    }
+
     /// 从侧栏的搜索面板打开对话框，带上面板的查询和搜索选项；面板没有查询时与
     /// [`Self::open_search_dialog`] 相同。对话框占满整个窗口。
     pub(in crate::app) fn open_search_dialog_from_panel(&mut self) {

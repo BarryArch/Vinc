@@ -147,6 +147,28 @@ fn the_sidebar_button_opens_the_dialog_maximized() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Ctrl+F 对应的命令打开占满整个窗口的搜索对话框，并预填光标所在的词。
+#[test]
+fn the_dialog_command_opens_maximized_with_the_word_under_the_cursor() {
+    let dir = search_folder("search-dialog-max-command");
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    let text = app
+        .editor
+        .active()
+        .unwrap()
+        .text_range(0, usize::MAX)
+        .unwrap();
+    let at = text.find("config").unwrap();
+    let pos = text[..at].chars().count() + 3;
+    app.select(pos, pos);
+
+    assert!(app.run_action(crate::keymap::Action::OpenSearchDialog));
+    assert!(app.search_dialog.open && app.search_dialog.maximized);
+    assert_eq!(app.search_dialog.query.text(), "config");
+    assert_eq!(app.search_dialog_rect(), app.layout.window);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 「在底部显示」把结果放进底部面板的「搜索」标签：对话框关闭，结果和选中项留着；方向键选择、
 /// 回车打开，结果仍在；关闭标签后面板里没有终端时一起收起。
 #[test]

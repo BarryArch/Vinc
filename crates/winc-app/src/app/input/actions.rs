@@ -474,7 +474,7 @@ impl App {
             FindInFiles => self.open_global_search(false),
             OpenSearchPanel => self.open_global_search(false),
             OpenSearchDialog if self.focus.in_panel() => self.open_search_dialog_from_panel(),
-            OpenSearchDialog => self.open_search_dialog(),
+            OpenSearchDialog => self.open_search_dialog_maximized(),
             ReplaceInFiles => self.open_global_search(true),
             ReplaceAllInFiles => self.ask_replace_all(),
             NextResult => self.next_result(false),

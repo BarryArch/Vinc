@@ -411,7 +411,7 @@ fn ctrl_p_opens_quick_open_in_both_presets() {
 }
 
 #[test]
-fn ctrl_f_opens_the_search_sidebar_on_windows_and_linux() {
+fn ctrl_f_opens_the_maximized_search_dialog_on_windows_and_linux() {
     for preset in Preset::ALL {
         let table = preset.bindings(Os::Windows);
         let linux = preset.bindings(Os::Linux);
@@ -430,7 +430,7 @@ fn ctrl_f_opens_the_search_sidebar_on_windows_and_linux() {
             };
             assert_eq!(
                 run(Mods::CTRL, Context::Editor),
-                Some(Action::OpenSearchPanel),
+                Some(Action::OpenSearchDialog),
                 "{preset:?} {os:?}"
             );
             assert_eq!(
