@@ -9,16 +9,12 @@ use super::*;
 pub enum StartAction {
     /// 打开应用设置（`⌘,`）。
     Settings,
-    /// 新建未命名文件（`⌘N`）。
-    NewFile,
-    /// macOS 上打开文件或目录（`⌘O`），选择器中都能选；其他平台上只打开文件（`Ctrl+O`）。
+    /// 打开文件（`⌘O` / `Ctrl+O`）。
     Open,
-    /// 打开目录（`Ctrl+K Ctrl+O`）；只在选择器不能同时选文件和目录的平台上显示。
+    /// 打开目录（`Ctrl+K Ctrl+O`）。
     OpenFolder,
     /// 打开克隆仓库的对话框；只在 Git 模块开着时显示。
     CloneRepository,
-    /// 连接到 SSH 主机；只在远程模块开着时显示。
-    Remote,
     /// 打开最近列表中的目录，参数为列表下标（从 0 起）。
     Recent(usize),
     /// 打开最近列表中的文件，参数为文件列表下标。
@@ -766,11 +762,9 @@ impl App {
     pub(in crate::app) fn run_start_action(&mut self, action: StartAction) {
         match action {
             StartAction::Settings => self.open_settings(),
-            StartAction::NewFile => self.new_file(),
             StartAction::Open => self.pick(Pick::Open),
             StartAction::OpenFolder => self.pick(Pick::OpenFolder),
             StartAction::CloneRepository => self.open_clone_dialog(),
-            StartAction::Remote => self.open_remote_picker(),
             StartAction::Language | StartAction::Theme => {
                 use crate::app::input::context_menu::{MenuTarget, menu_below};
                 // 菜单从被点击的控件下方弹出，右端与控件对齐。

@@ -91,12 +91,9 @@ workspace-open-folder-attach = Add to This Project
 ## Start page
 
 workspace-start-settings = Settings
-workspace-start-new-file = New File
-workspace-start-open = Open File or Folder
 workspace-start-open-file = Open File
 workspace-start-open-folder = Open Folder
 workspace-start-clone = Clone Repository
-workspace-start-version = Version { $version }
 workspace-start-module-remote = SSH Remote
 workspace-start-theme = Theme
 workspace-start-setup-intro = Your personal workspace starts here.
@@ -107,8 +104,8 @@ workspace-start-keymap-title = Shortcuts
 workspace-start-keymap-intro = Choose a keymap, or import your shortcuts from another editor
 workspace-start-keymap-import = Import from an editor on this computer
 workspace-start-keymap-default = Default
-workspace-start-section-start = Start
-workspace-start-section-recent = Recent
+workspace-start-section-recent-files = Recent Files
+workspace-start-section-recent-folders = Recent Folders
 
 ## Global search
 

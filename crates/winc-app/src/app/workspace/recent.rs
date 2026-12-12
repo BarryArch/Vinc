@@ -3,7 +3,7 @@
 //!
 //! 目录回车在此窗口打开（窗口里开着别的目录时按 `editor.openFolderInNewWindow` 决定），文件在
 //! 此窗口的标签中打开；按住 `⌥` 在新窗口打开，与开始页、项目名菜单中 `⌥` 的含义相同。开始页和
-//! 此面板中的同名目录按 [`parents`] 区分。
+//! 此面板中的同名目录按 [`recent_parents`] 区分。
 
 use super::*;
 use crate::app::input::palette::{matched, needle, rate};
@@ -35,11 +35,6 @@ pub(crate) struct Parent {
     /// 最近列表中另有同名目录时，[`Self::text`] 中区分各同名目录所需的末尾一段的起点（字节
     /// 下标，见 [`distinct_start`]）；没有同名目录时为 `None`。
     pub(crate) keep: Option<usize>,
-}
-
-/// 返回 `folders` 各目录在列表中显示的上级目录，顺序与 `folders` 相同。
-pub(crate) fn parents(folders: &[PathBuf]) -> Vec<Parent> {
-    recent_parents(folders, |path| winc_editor::display_name(path).into_owned())
 }
 
 /// 返回最近列表中各行的副标题，区分显示名称相同的条目。

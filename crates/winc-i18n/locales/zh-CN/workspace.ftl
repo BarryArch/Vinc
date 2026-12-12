@@ -82,12 +82,9 @@ workspace-open-folder-attach = 添加到此项目
 ## 开始页
 
 workspace-start-settings = 设置
-workspace-start-new-file = 新建文件
-workspace-start-open = 打开文件或目录
 workspace-start-open-file = 打开文件
 workspace-start-open-folder = 打开目录
 workspace-start-clone = 克隆仓库
-workspace-start-version = 版本 { $version }
 workspace-start-module-remote = SSH 远程
 workspace-start-theme = 主题
 workspace-start-setup-intro = 您的个性化工作台，从这里开始。
@@ -98,8 +95,8 @@ workspace-start-keymap-title = 快捷键
 workspace-start-keymap-intro = 选择快捷键方案，或从其他编辑器导入自己的快捷键
 workspace-start-keymap-import = 从本机的编辑器导入
 workspace-start-keymap-default = 默认
-workspace-start-section-start = 开始
-workspace-start-section-recent = 最近
+workspace-start-section-recent-files = 最近文件
+workspace-start-section-recent-folders = 最近目录
 
 ## 全局搜索
 
