@@ -9,14 +9,12 @@ use super::*;
 pub enum StartAction {
     /// 打开应用设置（`⌘,`）。
     Settings,
-    NewFile,
     /// 打开文件（`⌘O` / `Ctrl+O`）。
     Open,
     /// 打开目录（`Ctrl+K Ctrl+O`）。
     OpenFolder,
     /// 打开克隆仓库的对话框；只在 Git 模块开着时显示。
     CloneRepository,
-    Remote,
     /// 打开最近列表中的目录，参数为列表下标（从 0 起）。
     Recent(usize),
     /// 打开最近列表中的文件，参数为文件列表下标。
@@ -25,8 +23,6 @@ pub enum StartAction {
     ForgetFile(usize),
     /// 询问是否清空最近列表。
     ClearRecent,
-    /// 最近列表末尾的「更多…」：在「打开最近的项目」面板中查找未列出的各项。
-    MoreRecent,
     /// 从最近列表中移除一项（悬停时右端的 ✕），参数为列表下标（从 0 起）。
     Forget(usize),
     /// 「首次设置」：弹出「语言」菜单。
@@ -939,11 +935,9 @@ impl App {
     pub(in crate::app) fn run_start_action(&mut self, action: StartAction) {
         match action {
             StartAction::Settings => self.open_settings(),
-            StartAction::NewFile => self.new_file(),
             StartAction::Open => self.pick(Pick::Open),
             StartAction::OpenFolder => self.pick(Pick::OpenFolder),
             StartAction::CloneRepository => self.open_clone_dialog(),
-            StartAction::Remote => self.open_remote_picker(),
             StartAction::Language | StartAction::Theme => {
                 use crate::app::input::context_menu::{MenuTarget, menu_below};
                 // 菜单从被点击的控件下方弹出，右端与控件对齐。
@@ -992,7 +986,6 @@ impl App {
                 }
             }
             StartAction::ClearRecent => self.ask_clear_recent(),
-            StartAction::MoreRecent => self.open_recent_folders(),
             StartAction::Forget(index) => {
                 if let Some(folder) = self.state.recent.get(index).cloned() {
                     self.remove_recent(folder, true);
