@@ -208,7 +208,7 @@ fn release_appcast_matches_packages() {
     for (installer, directory, suffix) in packages {
         let item = newest_for_installer(xml, std::env::consts::ARCH, installer).unwrap();
         assert_eq!(item.version, winc_version::VERSION);
-        let name = format!("Winc-{}-{suffix}", winc_version::VERSION);
+        let name = format!("Vinc-{}-{suffix}", winc_version::VERSION);
         let payload = std::fs::read(bundle.join(directory).join(name)).unwrap();
         verify(&item, &payload, &key)
             .expect("release payload signature matches the embedded public key");
@@ -220,7 +220,7 @@ fn scoop_installs_are_told_apart_by_the_record_scoop_leaves() {
     let dir = std::env::temp_dir().join(format!("winc-scoop-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let exe = dir.join("winc.exe");
+    let exe = dir.join("vinc.exe");
     // 解压出来的便携版：没有安装记录。
     assert!(!from_scoop(&exe));
     // 旧版 Scoop 的两个文件都在才算，单独一个 `manifest.json` 可能是别的东西。
@@ -244,7 +244,7 @@ fn a_verified_download_replaces_the_appimage() {
     let dir = std::env::temp_dir().join(format!("winc-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let appimage = dir.join("winc.AppImage");
+    let appimage = dir.join("vinc.AppImage");
     std::fs::write(&appimage, b"old version").unwrap();
     std::fs::set_permissions(&appimage, std::fs::Permissions::from_mode(0o700)).unwrap();
     let new = dir.join("served.bin");
@@ -363,7 +363,7 @@ fn demo_feed() {
     std::fs::create_dir_all(&dir).unwrap();
     let key = signing_key();
     let arch = std::env::consts::ARCH;
-    let name = format!("winc-9.9.9-{arch}.AppImage");
+    let name = format!("vinc-9.9.9-{arch}.AppImage");
     std::fs::write(dir.join(&name), &payload).unwrap();
     let signature = encode_base64(&key.sign(&payload).to_bytes());
     let url = file_url(&dir.join(&name));

@@ -15,7 +15,7 @@ if /i "%PROFILE%"=="release" (
     set "TARGET=debug"
 )
 
-echo Building winc (%PROFILE%)...
+echo Building vinc (%PROFILE%)...
 call cargo build --profile %PROFILE% -p winc
 if errorlevel 1 (
     echo.
@@ -25,6 +25,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Build succeeded: target\%TARGET%\winc.exe
+echo Build succeeded: target\%TARGET%\vinc.exe
 pause
 endlocal

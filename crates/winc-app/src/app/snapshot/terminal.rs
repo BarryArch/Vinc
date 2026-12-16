@@ -768,7 +768,7 @@ fn the_shell_menu_starts_the_chosen_shell_and_remembers_it() {
     restored.config.terminal_enabled = Some(true);
     restored.restore_terminal(&winc_config::TerminalSession {
         tabs: vec!["/tmp".into(), "/tmp".into()],
-        shells: vec!["/bin/winc-no-such-shell".into(), "/bin/sh".into()],
+        shells: vec!["/bin/vinc-no-such-shell".into(), "/bin/sh".into()],
         ..winc_config::TerminalSession::default()
     });
     let shells = &restored.terminal.want_shells;

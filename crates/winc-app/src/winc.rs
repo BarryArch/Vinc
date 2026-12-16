@@ -960,7 +960,7 @@ impl Winc {
         self.open_targets(event_loop, &targets, (&diffs, &merges), token);
     }
 
-    /// 系统交来了要打开的 `targets`（拖到程序坞的图标上、文件管理器里的「打开方式」、`winc://`
+    /// 系统交来了要打开的 `targets`（拖到程序坞的图标上、文件管理器里的「打开方式」、`vinc://`
     /// 链接），和之后启动的 `winc` 交来的一样按 [`Self::open_targets`] 打开。
     ///
     /// 正在退出时不理会。

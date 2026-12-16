@@ -72,7 +72,7 @@ impl Registry for Fake {
 fn menu() -> Menu<'static> {
     let (file, folder) = menu_labels(true);
     Menu {
-        exe: Path::new(r"C:\Program Files\Winc\winc.exe"),
+        exe: Path::new(r"C:\Program Files\Vinc\vinc.exe"),
         file,
         folder,
     }
@@ -132,18 +132,18 @@ fn the_menu_is_one_entry_for_files_and_one_for_folders() {
     set_menu(&mut registry, Some(&menu()), true);
     assert!(menu_on(&registry));
     let files = r"Software\Classes\*\shell\winc";
-    assert_eq!(registry.value(files, ""), Some("通过 Winc 打开"));
+    assert_eq!(registry.value(files, ""), Some("通过 Vinc 打开"));
     assert_eq!(
         registry.value(files, "Icon"),
-        Some(r"C:\Program Files\Winc\winc.exe,0")
+        Some(r"C:\Program Files\Vinc\vinc.exe,0")
     );
     let command = registry.value(&format!(r"{files}\command"), "");
-    assert_eq!(command, Some(r#""C:\Program Files\Winc\winc.exe" "%1""#));
+    assert_eq!(command, Some(r#""C:\Program Files\Vinc\vinc.exe" "%1""#));
     for class in ["Directory", r"Directory\Background"] {
         let key = menu_key(class);
-        assert_eq!(registry.value(&key, ""), Some("在 Winc 中打开"));
+        assert_eq!(registry.value(&key, ""), Some("在 Vinc 中打开"));
         let command = registry.value(&format!(r"{key}\command"), "");
-        assert_eq!(command, Some(r#""C:\Program Files\Winc\winc.exe" "%V""#));
+        assert_eq!(command, Some(r#""C:\Program Files\Vinc\vinc.exe" "%V""#));
     }
     // 不按类型逐个登记。
     assert!(

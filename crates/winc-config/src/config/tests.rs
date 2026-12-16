@@ -880,7 +880,7 @@ fn configs_are_read_as_jsonc_and_comments_are_kept_aside_when_writing() {
 #[test]
 fn config_path_lands_in_the_platform_directory() {
     let path = config_path().expect("总能算出配置路径");
-    assert!(path.ends_with("winc/config.json"), "{}", path.display());
+    assert!(path.ends_with("vinc/config.json"), "{}", path.display());
     assert_eq!(themes_dir(), Some(path.with_file_name("themes")));
 
     if cfg!(target_os = "macos") {

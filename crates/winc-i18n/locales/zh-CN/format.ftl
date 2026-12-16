@@ -142,7 +142,7 @@ format-file-too-large = 文件过大
 
 format-install-title = 安装格式化工具
 format-install-not-found-one = 未找到「{ $tool }」。
-format-install-not-found-many = 未找到格式化工具。安装以下任一工具后，Winc 将使用第一个已安装的工具：{ $tools }。
+format-install-not-found-many = 未找到格式化工具。安装以下任一工具后，Vinc 将使用第一个已安装的工具：{ $tools }。
 format-install-quoted = 「{ $name }」
 format-install-list-separator = 、
 format-install-intro =

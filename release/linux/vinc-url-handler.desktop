@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Vinc
+Comment=Open vinc:// links in Winc
+Exec=vinc %u
+Icon=vinc
+Type=Application
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/vinc;

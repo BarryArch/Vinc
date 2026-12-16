@@ -7,7 +7,7 @@ mod build_icon;
 
 /// 读取提交在仓库里、嵌入 Windows 可执行文件的 ICO。
 fn committed_ico() -> Vec<u8> {
-    std::fs::read(root().join("crates/winc-app/assets/winc.ico")).unwrap()
+    std::fs::read(root().join("crates/winc-app/assets/vinc.ico")).unwrap()
 }
 
 /// 返回 ICO 中各图像的（目录中的边长字节，PNG 数据）。
@@ -50,7 +50,7 @@ fn the_committed_icon_matches_the_svg() {
                 .all(|(a, b)| a.abs_diff(*b) <= 2);
         assert!(
             same,
-            "重新生成 crates/winc-app/assets/winc.ico（cargo xtask icons）：{size}"
+            "重新生成 crates/winc-app/assets/vinc.ico（cargo xtask icons）：{size}"
         );
     }
 }

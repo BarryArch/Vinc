@@ -7,7 +7,7 @@ Actions=openWithWinc;
 X-KDE-Priority=TopLevel
 
 [Desktop Action openWithWinc]
-Name=Open with Winc
-Name[zh_CN]=通过 Winc 打开
-Icon=winc
-Exec=winc %F
+Name=Open with Vinc
+Name[zh_CN]=通过 Vinc 打开
+Icon=vinc
+Exec=vinc %F

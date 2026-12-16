@@ -322,12 +322,12 @@ cmd-terminal-8 = Terminal: Focus Tab 8
 cmd-terminal-9 = Terminal: Focus Tab 9
 cmd-find-in-terminal = Terminal: Find
 cmd-toggle-terminal-position = Terminal: Toggle Panel Position
-cmd-install-shell-command = Shell Command: Install winc Command
-cmd-uninstall-shell-command = Shell Command: Uninstall winc Command
-shell-command-installed = Installed the winc command: { $path }
-shell-command-installed-hint = Installed the winc command: { $path }. If your terminal can’t find it, add { $dir } to PATH.
-shell-command-uninstalled = Uninstalled the winc command
-shell-command-not-installed = The winc command isn’t installed
+cmd-install-shell-command = Shell Command: Install vinc Command
+cmd-uninstall-shell-command = Shell Command: Uninstall vinc Command
+shell-command-installed = Installed the vinc command: { $path }
+shell-command-installed-hint = Installed the vinc command: { $path }. If your terminal can’t find it, add { $dir } to PATH.
+shell-command-uninstalled = Uninstalled the vinc command
+shell-command-not-installed = The vinc command isn’t installed
 shell-command-occupied = { $path } belongs to another program and wasn’t changed
 shell-command-failed = Couldn’t change { $path }: { $error }
 cmd-maximize-terminal = Terminal: Maximize Panel
@@ -382,7 +382,7 @@ cmd-cli-usage =
       -h, --help            Show this help
       -v, --version         Show the version
 cmd-cli-unknown-option = Unrecognized option “{ $flag }”
-cmd-cli-bad-link = Can’t open the link “{ $link }”: expected winc://file/ followed by an absolute path
+cmd-cli-bad-link = Can’t open the link “{ $link }”: expected vinc://file/ followed by an absolute path
 cmd-cli-bad-ssh = Can’t open “{ $link }”: expected ssh://[user@]host[:port]/absolute-path
 cmd-cli-ssh-mixed = ssh:// arguments must all name the same host and can’t be mixed with local paths
 cmd-cli-ssh-one-off = --wait and - can’t be used with ssh:// arguments

@@ -8,6 +8,13 @@ Versions before 0.2.0 were released under the Apache License, Version 2.0.
 Website: https://winc.si
 Source: https://github.com/DEEIX-AI/Winc
 
+
+Vinc
+
+Vinc is a fork of Winc (https://github.com/DEEIX-AI/Winc).
+Copyright 2026 Chenyme and DEEIX AI. All rights to the original work remain
+with its authors. Vinc is distributed under the same license as Winc.
+
 CPUI
 
 Winc is built with CPUI (https://github.com/DEEIX-AI/cpui), used through the

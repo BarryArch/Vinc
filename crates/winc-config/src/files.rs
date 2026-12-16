@@ -6,10 +6,10 @@ use std::sync::OnceLock;
 
 pub use winc_backend::local::{create_temporary, replace_file, sync_dir, sync_file};
 
-/// 便携数据目录的名称，位于 `winc.exe` 所在的目录中（见 [`portable_dir`]）。
+/// 便携数据目录的名称，位于 `vinc.exe` 所在的目录中（见 [`portable_dir`]）。
 const PORTABLE_DIR: &str = "data";
 
-/// 返回便携版的数据目录：Windows 上 `winc.exe` 所在的目录中有 `data` 目录时为该目录，否则为
+/// 返回便携版的数据目录：Windows 上 `vinc.exe` 所在的目录中有 `data` 目录时为该目录，否则为
 /// `None`。结果在首次调用时确定。
 ///
 /// 存在时配置、状态、未保存内容的备份、崩溃日志和单实例锁都放在其中，不写入用户目录。只在
@@ -86,18 +86,18 @@ pub fn cache_dir() -> Option<PathBuf> {
     // XDG 规范要求绝对路径，相对路径的设置按未设置处理。
     let absolute = |dir: PathBuf| dir.is_absolute().then_some(dir);
     if cfg!(target_os = "macos") {
-        home().map(|home| home.join("Library").join("Caches").join("winc"))
+        home().map(|home| home.join("Library").join("Caches").join("vinc"))
     } else if cfg!(target_os = "windows") {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(home)
-            .map(|dir| dir.join("winc").join("cache"))
+            .map(|dir| dir.join("vinc").join("cache"))
     } else {
         std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
             .and_then(absolute)
             .or_else(|| home().map(|home| home.join(".cache")))
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join("vinc"))
     }
 }
 
@@ -109,18 +109,18 @@ pub(crate) fn user_config_dir() -> Option<PathBuf> {
         home().map(|home| {
             home.join("Library")
                 .join("Application Support")
-                .join("winc")
+                .join("vinc")
         })
     } else if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
             .or_else(home)
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join("vinc"))
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .or_else(|| home().map(|home| home.join(".config")))
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join("vinc"))
     }
 }
 

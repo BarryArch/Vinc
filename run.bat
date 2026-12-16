@@ -27,6 +27,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Starting winc (%PROFILE%)...
-"target\%TARGET%\winc.exe" %ARGS%
+echo Starting vinc (%PROFILE%)...
+"target\%TARGET%\vinc.exe" %ARGS%
 endlocal

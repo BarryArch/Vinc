@@ -7,44 +7,44 @@ fn package_names_give_version_and_architecture() {
     let linux = Platform::Linux.suffix();
     let windows = Platform::Windows.suffix();
     assert_eq!(
-        parse_name("winc-0.1.369-x86_64.AppImage", linux),
+        parse_name("vinc-0.1.369-x86_64.AppImage", linux),
         Some(("0.1.369".into(), "x86_64".into()))
     );
     assert_eq!(
-        parse_name("winc-1.0.0-aarch64.AppImage", linux),
+        parse_name("vinc-1.0.0-aarch64.AppImage", linux),
         Some(("1.0.0".into(), "aarch64".into()))
     );
     assert_eq!(
-        parse_name("winc-0.1.369-x86_64-setup.exe", windows),
+        parse_name("vinc-0.1.369-x86_64-setup.exe", windows),
         Some(("0.1.369".into(), "x86_64".into()))
     );
     for bad in [
-        "winc-0.1.369.AppImage",
-        "winc-0.1-x86.zip",
+        "vinc-0.1.369.AppImage",
+        "vinc-0.1-x86.zip",
         "other-1-x86_64.AppImage",
-        "winc-0.1.369-x86_64-setup.exe",
+        "vinc-0.1.369-x86_64-setup.exe",
     ] {
         assert_eq!(parse_name(bad, linux), None, "{bad}");
     }
-    assert_eq!(parse_name("winc-0.1.369-x86_64.exe", windows), None);
+    assert_eq!(parse_name("vinc-0.1.369-x86_64.exe", windows), None);
     assert_eq!(
-        parse_name("Winc-1.2.3-beta.4-linux-x64.AppImage", linux),
+        parse_name("Vinc-1.2.3-beta.4-linux-x64.AppImage", linux),
         Some(("1.2.3-beta.4".into(), "x86_64".into()))
     );
     assert_eq!(
-        parse_name("Winc-1.2.3-beta.4-windows-x64.msi", ".msi"),
+        parse_name("Vinc-1.2.3-beta.4-windows-x64.msi", ".msi"),
         Some(("1.2.3-beta.4".into(), "x86_64".into()))
     );
     assert_eq!(
-        parse_name("Winc-1.2.3-linux-arm64.AppImage", linux),
+        parse_name("Vinc-1.2.3-linux-arm64.AppImage", linux),
         Some(("1.2.3".into(), "aarch64".into()))
     );
     assert_eq!(
-        parse_name("Winc-1.2.3-windows-arm64-setup.exe", windows),
+        parse_name("Vinc-1.2.3-windows-arm64-setup.exe", windows),
         Some(("1.2.3".into(), "aarch64".into()))
     );
     assert_eq!(
-        parse_name("Winc-1.2.3-beta.4-windows-arm64.msi", ".msi"),
+        parse_name("Vinc-1.2.3-beta.4-windows-arm64.msi", ".msi"),
         Some(("1.2.3-beta.4".into(), "aarch64".into()))
     );
 }
@@ -75,7 +75,7 @@ fn the_feed_lists_packages_newest_first() {
     let package = |version: &str, arch: &str| Package {
         version: version.into(),
         arch: arch.into(),
-        name: format!("winc-{version}-{arch}.AppImage"),
+        name: format!("vinc-{version}-{arch}.AppImage"),
         length: 42,
         signature: "c2ln".into(),
     };
@@ -88,7 +88,7 @@ fn the_feed_lists_packages_newest_first() {
     let older = feed.find("<title>0.1.9</title>").unwrap();
     assert!(newer < older, "{feed}");
     assert!(feed.contains(
-        "url=\"https://dl.example.com/winc/winc-0.1.10-aarch64.AppImage\" length=\"42\""
+        "url=\"https://dl.example.com/winc/vinc-0.1.10-aarch64.AppImage\" length=\"42\""
     ));
     assert!(feed.contains("sparkle:os=\"linux\" arch=\"aarch64\" sparkle:edSignature=\"c2ln\""));
     assert!(feed.ends_with("</rss>\n"));
@@ -101,7 +101,7 @@ fn feed_for_windows() -> String {
     let package = Package {
         version: "0.1.9".into(),
         arch: "x86_64".into(),
-        name: "winc-0.1.9-x86_64-setup.exe".into(),
+        name: "vinc-0.1.9-x86_64-setup.exe".into(),
         length: 42,
         signature: "c2ln".into(),
     };

@@ -79,7 +79,7 @@ impl ApplicationHandler<UserEvent> for App {
                     .with_taskbar_icon(Some(icon));
             }
         }
-        // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `winc.desktop` 一致：
+        // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `vinc.desktop` 一致：
         // 任务栏、停靠栏据此找到图标并归组，窗口规则据此匹配。未设置时 Wayland 不上报 app_id。
         #[cfg(all(unix, not(target_os = "macos")))]
         {

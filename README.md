@@ -1,11 +1,12 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="vinc" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Vinc</h1>
 
 <p align="center">
-  A lighter, faster, more comfortable desktop editor.
+  <b>The wink of Vim, the soul of the terminal.</b><br>
+  A Vim- and terminal-flavored fork of Winc.
 </p>
 
 <p align="center">
@@ -13,25 +14,23 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://winc.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-<p align="center">
-  <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
-</p>
+> **Vinc** is a fork of [Winc](https://github.com/DEEIX-AI/Winc) for people who live in Vim and the terminal: modal editing, a first-class integrated terminal, and a keyboard-driven, TTY-inspired workflow — in a desktop editor that still starts in the blink of an eye.
+>
+> This fork lives at [BarryArch/Vinc](https://github.com/BarryArch/Vinc). Crate names (`winc-*`), environment variables (`WINC_*`) and the `.winc-project` file extension are intentionally kept from upstream so that updates from Winc can still be merged.
 
 ## Overview
 
-winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
+vinc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
 
-Winc is pronounced /wɪŋk/, like *wink*. 
+Vinc is pronounced /wɪŋk/, like *wink*. 
 
-A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
+A blink takes 100–400 ms; Vinc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
 
 | Measure | Result |
 | --- | --- |
@@ -68,55 +67,36 @@ Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinc
 | Platform | Requirements | Package |
 | --- | --- | --- |
 | macOS | macOS 11 or later, Apple silicon or Intel | Disk image |
-| Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
-| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
+| Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm |
+| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP |
 
-Download winc from [winc.si](https://winc.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases). winc is developed and tested mainly on macOS.
+This fork does not publish prebuilt binaries yet; build Vinc from source as shown below. Upstream Winc is available from [winc.si](https://winc.si/downloads) and [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases).
 
-On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
-
-```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
-```
-
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install winc from the official repository; it then updates with `sudo pacman -Syu`.
-
-```bash
-sudo pacman -S winc
-```
-
-To use the signed winc repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates winc from it; running it again reorders an earlier setup.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
-
-The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
+The portable ZIP keeps settings and state in the `data` folder beside `vinc.exe`. Without that folder, they are kept in the user profile (`%APPDATA%\vinc`, `%LOCALAPPDATA%\vinc`).
 
 ## Command Line
 
 ```bash
-winc .                  # open the current folder
-winc file.rs:12:5       # open a file at a line and column
-winc --wait file        # wait until the tab closes, for example as the Git editor
-cargo build 2>&1 | winc -   # read standard input
+vinc .                  # open the current folder
+vinc file.rs:12:5       # open a file at a line and column
+vinc --wait file        # wait until the tab closes, for example as the Git editor
+cargo build 2>&1 | vinc -   # read standard input
 ```
 
-The Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `winc` on `PATH`; the portable ZIP does not. On macOS, choose **Winc → Install winc Command…** in the menu bar or run **Shell Command: Install winc Command** from the command palette; for the AppImage, use the command palette.
+The Windows installers and packages put `vinc` on `PATH`; the portable ZIP does not. On macOS, run **Shell Command: Install vinc Command** from the command palette; for the AppImage, use the command palette.
 
-On macOS the app is launched by the system and does not inherit the environment of your shell. Run `winc --new-instance` to keep it.
+On macOS the app is launched by the system and does not inherit the environment of your shell. Run `vinc --new-instance` to keep it.
 
 ## Building from Source
 
-winc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
+Vinc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
-cargo run --release                 # build and run
-cargo run --release -- <path>       # open a file or folder
+cargo build --release -p winc      # builds target/release/vinc
+cargo run --release -- <path>      # build and run
 ```
 
-For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
+For versioning, signing configuration and release workflows, see [Releasing Winc](release/README.md).
 
 ## Development
 
@@ -136,68 +116,29 @@ The workspace is split into crates by responsibility:
 
 | Crate | Responsibility |
 | --- | --- |
-| `winc-core` | Text, editing, undo, and diffing, independent of the interface |
-| `winc-syntax` | Syntax highlighting: language definitions compiled ahead of time into DFA tables |
-| `winc-editor` | Editor logic: documents, file tree, search, Git, and formatting |
-| `winc-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
-| `winc-backend` | File system access for local paths and for paths on remote hosts |
-| `winc-server` | The server process that runs on a remote host and serves file operations over SSH |
-| `winc-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
-| `winc-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
-| `winc-typeset` | Layout for the Markdown preview |
-| `winc-pty` | Terminal emulation and the pseudo-terminal helper process |
-| `winc-config` | Configuration and state files |
-| `winc-i18n` | Interface strings (Fluent bundles) |
-| `winc-version` | The product version, read from the `VERSION` file |
-| `winc-app` | The application: windows, events, and views |
-| `winc` | The executable's entry point, which only calls into `winc-app` |
+| `vinc-core` | Text, editing, undo, and diffing, independent of the interface |
+| `vinc-syntax` | Syntax highlighting: language definitions compiled ahead of time into DFA tables |
+| `vinc-editor` | Editor logic: documents, file tree, search, Git, and formatting |
+| `vinc-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
+| `vinc-backend` | File system access for local paths and for paths on remote hosts |
+| `vinc-server` | The server process that runs on a remote host and serves file operations over SSH |
+| `vinc-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
+| `vinc-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
+| `vinc-typeset` | Layout for the Markdown preview |
+| `vinc-pty` | Terminal emulation and the pseudo-terminal helper process |
+| `vinc-config` | Configuration and state files |
+| `vinc-i18n` | Interface strings (Fluent bundles) |
+| `vinc-version` | The product version, read from the `VERSION` file |
+| `vinc-app` | The application: windows, events, and views |
+| `vinc` | The executable's entry point, which only calls into `vinc-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
-## Contributing
+## Upstream
 
-Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
+Vinc is a fork of [Winc](https://github.com/DEEIX-AI/Winc), Copyright 2026 Chenyme and DEEIX AI. All credit for the original project belongs to its authors. Upstream links: [winc.si](https://winc.si), [Telegram](https://t.me/deeix_chat), [DEEIX AI](https://deeix.com).
 
-## Sponsorship
-
-Winc is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Winc.
-
-- **Individuals:** monthly on Afdian, or once with WeChat Pay
-- **Companies:** open to sponsorship and partnerships; please say what you have in mind when you write
-- **Infrastructure:** CI runners, servers and other resources
-
-To sponsor as an individual, visit [winc.si/sponsor](https://winc.si/sponsor), or:
-
-<details>
-<summary>Afdian and WeChat Pay</summary>
-<br>
-
-Afdian: [afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://winc.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
-
-</details>
-
-For company or infrastructure sponsorship, write to [support@deeix.com](mailto:support@deeix.com) or [chenyme03@gmail.com](mailto:chenyme03@gmail.com).
-
-Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.com) your name, and a message if you like.
-
-## Contact
-
-- Website: [winc.si](https://winc.si)
-- Email: [support@deeix.com](mailto:support@deeix.com)
-- Telegram: [t.me/deeix_chat](https://t.me/deeix_chat)
-- QQ group: 260867503
-- X: [@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
-
-## Links
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
+The crate and module names (`winc-*`, `winc_*`), the `WINC_*` environment variables, the terminal helper binaries and the `.winc-project` file extension are kept from upstream to keep merging upstream changes simple.
 
 ## License
 
-winc is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+Vinc, like Winc, is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions of Winc before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).

@@ -3,7 +3,7 @@ setlocal EnableExtensions
 
 cd /d "%~dp0"
 
-set "DEST=D:\Apps\Winc-0.2.441-windows-x64-portable"
+set "DEST=D:\Apps\Vinc-0.2.441-windows-x64-portable"
 
 if not exist "%DEST%" (
     echo Deploy target not found: %DEST%
@@ -11,15 +11,15 @@ if not exist "%DEST%" (
     exit /b 1
 )
 
-rem Replacing a running executable fails on Windows, so refuse to deploy while Winc is open.
-tasklist /FI "IMAGENAME eq winc.exe" 2>nul | find /I "winc.exe" >nul
+rem Replacing a running executable fails on Windows, so refuse to deploy while Vinc is open.
+tasklist /FI "IMAGENAME eq vinc.exe" 2>nul | find /I "vinc.exe" >nul
 if not errorlevel 1 (
-    echo Winc is running. Close it before deploying.
+    echo Vinc is running. Close it before deploying.
     pause
     exit /b 1
 )
 
-echo Building winc and winc-pty [release]...
+echo Building vinc and winc-pty [release]...
 call cargo build --release -p winc -p winc-pty
 if errorlevel 1 (
     echo.
@@ -28,7 +28,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-for %%F in (winc.exe winc-pty.exe) do (
+for %%F in (vinc.exe winc-pty.exe) do (
     if not exist "target\release\%%F" (
         echo Missing target\release\%%F
         pause
@@ -36,7 +36,7 @@ for %%F in (winc.exe winc-pty.exe) do (
     )
     copy /Y "target\release\%%F" "%DEST%\%%F" >nul
     if errorlevel 1 (
-        echo Failed to copy %%F. Is Winc still running?
+        echo Failed to copy %%F. Is Vinc still running?
         pause
         exit /b 1
     )

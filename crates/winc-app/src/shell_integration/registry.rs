@@ -260,9 +260,9 @@ pub(super) struct Menu<'a> {
 /// `chinese` 为系统的语言是否是中文，安装程序也按系统的语言选。
 pub(super) fn menu_labels(chinese: bool) -> (&'static str, &'static str) {
     if chinese {
-        ("通过 Winc 打开", "在 Winc 中打开")
+        ("通过 Vinc 打开", "在 Vinc 中打开")
     } else {
-        ("Open with Winc", "Open in Winc")
+        ("Open with Vinc", "Open in Vinc")
     }
 }
 

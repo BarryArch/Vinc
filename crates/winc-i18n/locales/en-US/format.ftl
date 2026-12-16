@@ -157,7 +157,7 @@ format-file-too-large = The file is too large
 
 format-install-title = Install Formatter
 format-install-not-found-one = “{ $tool }” wasn’t found.
-format-install-not-found-many = No formatter found. Install any of the following; Winc uses the first one installed: { $tools }.
+format-install-not-found-many = No formatter found. Install any of the following; Vinc uses the first one installed: { $tools }.
 format-install-quoted = “{ $name }”
 format-install-list-separator = { ", " }
 format-install-intro =

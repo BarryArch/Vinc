@@ -66,8 +66,8 @@ certificate, installers are unsigned. Updater signatures remain mandatory on eve
 `WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
 it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
 tools, generate a dedicated Winc key and export it using
-`generate_keys --account com.deeix.winc`, followed by
-`generate_keys --account com.deeix.winc -x <private-key-file>`. Use the exported file's contents as
+`generate_keys --account com.vinc.editor`, followed by
+`generate_keys --account com.vinc.editor -x <private-key-file>`. Use the exported file's contents as
 the Secret; do not commit it. Older 96-byte Sparkle exports are rejected.
 Keep this key across releases: an installed application trusts the public key embedded in its build.
 
@@ -76,7 +76,7 @@ version (see below). Neither needs a repository Variable.
 
 ## Artifacts and updates
 
-| Platform | Release filenames, prefixed with `Winc-<version>-` |
+| Platform | Release filenames, prefixed with `Vinc-<version>-` |
 | --- | --- |
 | macOS Apple silicon | `macos-arm64.dmg` |
 | macOS Intel | `macos-x64.dmg` |
@@ -117,9 +117,9 @@ Both read the published GitHub Release; neither is built here.
   version.
 - **Scoop** (`winc`, in the Extras bucket): the manifest lives in ScoopInstaller/Extras and its bot
   follows new releases. It depends on these names staying as they are: the tag `v<version>`, the
-  asset `Winc-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `winc.exe`, `bin\winc.cmd` and
+  asset `Vinc-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `vinc.exe`, `bin\vinc.cmd` and
   the `data` folder inside the zip. Scoop keeps `data` across versions. A Scoop install does not
-  update itself: it finds Scoop's record beside `winc.exe` and tells the user to run
+  update itself: it finds Scoop's record beside `vinc.exe` and tells the user to run
   `scoop update winc`.
 
 ### Update channel (winc.si)

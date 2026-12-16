@@ -100,7 +100,7 @@ body:
       description: >-
         Optional. Drag and drop files here. Remove private data. After a crash, please attach
         crash.log from ~/Library/Application Support/winc on macOS, %LOCALAPPDATA%\winc on Windows
-        (the data folder beside winc.exe for the portable ZIP), or ~/.local/state/winc on Linux
+        (the data folder beside vinc.exe for the portable ZIP), or ~/.local/state/winc on Linux
         ($XDG_STATE_HOME/winc when that variable is set).
     validations:
       required: false

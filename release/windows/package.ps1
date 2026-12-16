@@ -17,18 +17,18 @@ if ($config.version -ne $version) { throw 'build configuration does not match th
 $release = "$root/target/$Target/release"
 $bundle = "$release/bundle"
 $stage = "$bundle/stage"
-$stem = "Winc-$version-$($targetInfo.Platform)"
+$stem = "Vinc-$version-$($targetInfo.Platform)"
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($name in @('winc.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
+foreach ($name in @('vinc.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
     if (-not (Test-Path "$release/$name")) { throw "missing $name" }
     Copy-Item "$release/$name" "$stage/$name" -Force
 }
-Copy-Item "$root/LICENSE", "$root/NOTICE", "$bundle/icons/winc.ico" $stage -Force
-# WSL runs bin/winc with sh, which rejects CRLF line endings however the source was checked out.
+Copy-Item "$root/LICENSE", "$root/NOTICE", "$bundle/icons/vinc.ico" $stage -Force
+# WSL runs bin/vinc with sh, which rejects CRLF line endings however the source was checked out.
 New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
-$launcher = [IO.File]::ReadAllText("$PSScriptRoot/winc").Replace("`r`n", "`n")
-[IO.File]::WriteAllText("$stage/bin/winc", $launcher, (New-Object Text.UTF8Encoding $false))
-Copy-Item "$PSScriptRoot/winc.cmd" "$stage/bin/winc.cmd" -Force
+$launcher = [IO.File]::ReadAllText("$PSScriptRoot/vinc").Replace("`r`n", "`n")
+[IO.File]::WriteAllText("$stage/bin/vinc", $launcher, (New-Object Text.UTF8Encoding $false))
+Copy-Item "$PSScriptRoot/vinc.cmd" "$stage/bin/vinc.cmd" -Force
 Copy-Item "$PSScriptRoot/path.ps1" $stage -Force
 # Document icons for the file types, one per group of types (see installer.nsi).
 New-Item -ItemType Directory -Force "$stage/icons" | Out-Null
@@ -43,12 +43,12 @@ foreach ($name in $servers) {
 if ($Phase -eq 'portable') {
     $portable = "$bundle/portable"
     New-Item -ItemType Directory -Force $portable | Out-Null
-    # A data folder beside winc.exe keeps settings and state out of the user profile; the readme
+    # A data folder beside vinc.exe keeps settings and state out of the user profile; the readme
     # inside also keeps Compress-Archive from dropping the folder as empty.
     New-Item -ItemType Directory -Force "$stage/data" | Out-Null
     Copy-Item "$PSScriptRoot/portable-data-readme.txt" "$stage/data/README.txt" -Force
     # Enumerate the files: installer markers never enter a portable archive.
-    Compress-Archive -Path "$stage/winc.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/winc-watch", "$stage/winc-server-Linux-x86_64", "$stage/winc-server-Linux-aarch64", "$stage/winc-server-Darwin-arm64", "$stage/winc-server-Darwin-x86_64", "$stage/winc-server-Windows-x86_64", "$stage/winc-server-Windows-aarch64", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/winc.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
+    Compress-Archive -Path "$stage/vinc.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/winc-watch", "$stage/winc-server-Linux-x86_64", "$stage/winc-server-Linux-aarch64", "$stage/winc-server-Darwin-arm64", "$stage/winc-server-Darwin-x86_64", "$stage/winc-server-Windows-x86_64", "$stage/winc-server-Windows-aarch64", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/vinc.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
     return
 }
 

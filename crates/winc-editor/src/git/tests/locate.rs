@@ -23,8 +23,8 @@ fn the_credential_helper_value_quotes_the_program_for_the_shell() {
         "!'/Applications/Winc.app/Contents/MacOS/winc' git-credential"
     );
     assert_eq!(
-        credential_helper_value(r"C:\Program Files\Winc\winc.exe"),
-        "!'C:/Program Files/Winc/winc.exe' git-credential"
+        credential_helper_value(r"C:\Program Files\Winc\vinc.exe"),
+        "!'C:/Program Files/Winc/vinc.exe' git-credential"
     );
     assert_eq!(
         credential_helper_value("/home/o'neil/winc"),

@@ -9,15 +9,15 @@ SetCompressor /SOLID lzma
 !include "Sections.nsh"
 !include "FileFunc.nsh"
 
-Name "Winc"
+Name "Vinc"
 OutFile "${OUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\winc"
-InstallDirRegKey HKCU "Software\DEEIX\winc" "InstallDir"
-Icon "${SOURCE}\winc.ico"
-UninstallIcon "${SOURCE}\winc.ico"
+InstallDir "$LOCALAPPDATA\Programs\vinc"
+InstallDirRegKey HKCU "Software\DEEIX\vinc" "InstallDir"
+Icon "${SOURCE}\vinc.ico"
+UninstallIcon "${SOURCE}\vinc.ico"
 VIProductVersion "${VIVERSION}"
-VIAddVersionKey /LANG=1033 "ProductName" "Winc"
-VIAddVersionKey /LANG=1033 "FileDescription" "Winc installer"
+VIAddVersionKey /LANG=1033 "ProductName" "Vinc"
+VIAddVersionKey /LANG=1033 "FileDescription" "Vinc installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 !ifdef SIGN_SCRIPT
@@ -29,7 +29,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\winc.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\vinc.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -40,22 +40,22 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 ; The optional section that lists winc under the supported file types.
 LangString FileTypesSection ${LANG_ENGLISH} "Associate file types"
 LangString FileTypesSection ${LANG_SIMPCHINESE} "关联文件类型"
-LangString FileTypesText ${LANG_ENGLISH} "Lists Winc among the programs for source and text files. A type opened with Winc by default then shows its own document icon. Windows may ask once which program to use for these files."
-LangString FileTypesText ${LANG_SIMPCHINESE} "把 Winc 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
+LangString FileTypesText ${LANG_ENGLISH} "Lists Vinc among the programs for source and text files. A type opened with Vinc by default then shows its own document icon. Windows may ask once which program to use for these files."
+LangString FileTypesText ${LANG_SIMPCHINESE} "把 Vinc 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
 
 ; The optional section that adds winc to the Explorer context menu.
 LangString ContextMenuSection ${LANG_ENGLISH} "Explorer context menu"
 LangString ContextMenuSection ${LANG_SIMPCHINESE} "资源管理器右键菜单"
-LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with Winc to the context menu of files and Open in Winc to that of folders. It can be turned off later in Winc's settings."
-LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 Winc 打开”，在文件夹的右键菜单中加入“在 Winc 中打开”。之后可以在 Winc 的设置中关闭。"
+LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with Vinc to the context menu of files and Open in Vinc to that of folders. It can be turned off later in Vinc's settings."
+LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 Vinc 打开”，在文件夹的右键菜单中加入“在 Vinc 中打开”。之后可以在 Vinc 的设置中关闭。"
 
 ; Explorer context menu labels, in the installer's language.
-LangString OpenFileVerb ${LANG_ENGLISH} "Open with Winc"
-LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 Winc 打开"
-LangString OpenFolderVerb ${LANG_ENGLISH} "Open in Winc"
-LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
+LangString OpenFileVerb ${LANG_ENGLISH} "Open with Vinc"
+LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 Vinc 打开"
+LangString OpenFolderVerb ${LANG_ENGLISH} "Open in Vinc"
+LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Vinc 中打开"
 
-; Types winc can open, listed under Applications\winc.exe\SupportedTypes: winc appears in
+; Types winc can open, listed under Applications\vinc.exe\SupportedTypes: winc appears in
 ; "Open with" > "Choose another app" for them. Nothing is written under the types themselves unless
 ; the optional file types section is selected, so Windows keeps their default program and icon and
 ; does not ask which program to use; scripts still run on double-click. Keep this list the same as
@@ -280,18 +280,18 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
 ; OpenWithProgids, and a user who then chose winc as the default program has a choice that names
 ; this ProgID; keeping it keeps that choice working.
 ; The ProgID carries the type's own document icon. Explorer shows it for a type whose chosen program
-; is this ProgID; a choice made through "Open with" names winc.exe instead and shows its icon.
+; is this ProgID; a choice made through "Open with" names vinc.exe instead and shows its icon.
 !macro RegisterFileType Type Icon
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\SupportedTypes" ".${Type}" ""
-  WriteRegStr HKCU "Software\Classes\winc.${Type}" "" "${Type} File"
-  WriteRegStr HKCU "Software\Classes\winc.${Type}\DefaultIcon" "" "$INSTDIR\icons\${Icon}.ico"
-  WriteRegStr HKCU "Software\Classes\winc.${Type}\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\vinc.exe\SupportedTypes" ".${Type}" ""
+  WriteRegStr HKCU "Software\Classes\vinc.${Type}" "" "${Type} File"
+  WriteRegStr HKCU "Software\Classes\vinc.${Type}\DefaultIcon" "" "$INSTDIR\icons\${Icon}.ico"
+  WriteRegStr HKCU "Software\Classes\vinc.${Type}\shell\open\command" "" '"$INSTDIR\vinc.exe" "%1"'
 !macroend
 
-; Earlier versions added "Open with Winc" to each type under SystemFileAssociations. The context
+; Earlier versions added "Open with Vinc" to each type under SystemFileAssociations. The context
 ; menu is now one entry for all files (RegisterContextMenu), so the per-type verbs are removed.
 !macro RemoveFileTypeVerb Type Icon
-  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell\vinc"
   DeleteRegKey /ifempty HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell"
   DeleteRegKey /ifempty HKCU "Software\Classes\SystemFileAssociations\.${Type}"
 !macroend
@@ -299,7 +299,7 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
 ; Removes the entry earlier versions added to the type's OpenWithProgids. A new handler listed there
 ; makes Windows ask which program to use the next time such a file is opened.
 !macro UnlistFileType Type Icon
-  DeleteRegValue HKCU "Software\Classes\.${Type}\OpenWithProgids" "winc.${Type}"
+  DeleteRegValue HKCU "Software\Classes\.${Type}\OpenWithProgids" "vinc.${Type}"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${Type}\OpenWithProgids"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${Type}"
 !macroend
@@ -307,65 +307,65 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
 ; Lists the ProgID under the type, on the user's request (the optional "file types" section). The
 ; type's default program is not changed; choosing winc for it then shows the type's document icon.
 !macro ListFileType Type Icon
-  WriteRegStr HKCU "Software\Classes\.${Type}\OpenWithProgids" "winc.${Type}" ""
+  WriteRegStr HKCU "Software\Classes\.${Type}\OpenWithProgids" "vinc.${Type}" ""
 !macroend
 
 !macro UnregisterFileType Type Icon
   !insertmacro RemoveFileTypeVerb ${Type} ${Icon}
   !insertmacro UnlistFileType ${Type} ${Icon}
-  DeleteRegKey HKCU "Software\Classes\winc.${Type}"
+  DeleteRegKey HKCU "Software\Classes\vinc.${Type}"
 !macroend
 
-; .winc-project is Winc's own project file: the extension opens with winc by default. Nothing else
+; .winc-project is Vinc's own project file: the extension opens with winc by default. Nothing else
 ; claims it, so Windows does not ask which program to use.
 !macro RegisterProjectType
-  WriteRegStr HKCU "Software\Classes\.winc-project" "" "winc.WINC-PROJECT"
+  WriteRegStr HKCU "Software\Classes\.winc-project" "" "vinc.WINC-PROJECT"
 !macroend
 
 ; Removes the default program only while it is still winc.
 !macro UnregisterProjectType
   ReadRegStr $0 HKCU "Software\Classes\.winc-project" ""
-  StrCmp $0 "winc.WINC-PROJECT" 0 +2
+  StrCmp $0 "vinc.WINC-PROJECT" 0 +2
     DeleteRegValue HKCU "Software\Classes\.winc-project" ""
   DeleteRegKey /ifempty HKCU "Software\Classes\.winc-project"
 !macroend
 
-; "Open in Winc" on a folder and on the empty space inside one (also the desktop); %V is that folder.
+; "Open in Vinc" on a folder and on the empty space inside one (also the desktop); %V is that folder.
 !macro RegisterFolderVerb Key
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc" "" "$(OpenFolderVerb)"
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc" "Icon" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc\command" "" '"$INSTDIR\winc.exe" "%V"'
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\vinc" "" "$(OpenFolderVerb)"
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\vinc" "Icon" "$INSTDIR\vinc.exe,0"
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\vinc\command" "" '"$INSTDIR\vinc.exe" "%V"'
 !macroend
 
 !macro UnregisterFolderVerb Key
-  DeleteRegKey HKCU "Software\Classes\${Key}\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\${Key}\shell\vinc"
 !macroend
 
-; The Explorer context menu: one "Open with Winc" for every file, under the * class, which leaves
-; each type's default program alone, and "Open in Winc" on a folder and on the empty space inside
+; The Explorer context menu: one "Open with Vinc" for every file, under the * class, which leaves
+; each type's default program alone, and "Open in Vinc" on a folder and on the empty space inside
 ; one (also the desktop), where %V is that folder. Windows 11 shows them under "Show more options".
-; Winc's settings write the same keys, so the entries can be turned off and on there.
+; Vinc's settings write the same keys, so the entries can be turned off and on there.
 !macro RegisterContextMenu
-  WriteRegStr HKCU "Software\Classes\*\shell\winc" "" "$(OpenFileVerb)"
-  WriteRegStr HKCU "Software\Classes\*\shell\winc" "Icon" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\*\shell\winc\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\*\shell\vinc" "" "$(OpenFileVerb)"
+  WriteRegStr HKCU "Software\Classes\*\shell\vinc" "Icon" "$INSTDIR\vinc.exe,0"
+  WriteRegStr HKCU "Software\Classes\*\shell\vinc\command" "" '"$INSTDIR\vinc.exe" "%1"'
   !insertmacro RegisterFolderVerb "Directory"
   !insertmacro RegisterFolderVerb "Directory\Background"
 !macroend
 
 !macro UnregisterContextMenu
-  DeleteRegKey HKCU "Software\Classes\*\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\*\shell\vinc"
   !insertmacro UnregisterFolderVerb "Directory"
   !insertmacro UnregisterFolderVerb "Directory\Background"
 !macroend
 
-; The winc: URL scheme: winc://file/<absolute path>[:line[:column]] opens a file or folder in winc,
+; The winc: URL scheme: vinc://file/<absolute path>[:line[:column]] opens a file or folder in winc,
 ; which receives the whole link as its argument.
 !macro RegisterUrlScheme
-  WriteRegStr HKCU "Software\Classes\winc" "" "URL:Winc"
-  WriteRegStr HKCU "Software\Classes\winc" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\winc\DefaultIcon" "" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\winc\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\vinc" "" "URL:Vinc"
+  WriteRegStr HKCU "Software\Classes\vinc" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\vinc\DefaultIcon" "" "$INSTDIR\vinc.exe,0"
+  WriteRegStr HKCU "Software\Classes\vinc\shell\open\command" "" '"$INSTDIR\vinc.exe" "%1"'
 !macroend
 
 ; SHCNE_ASSOCCHANGED: the shell refreshes its icons and "Open with" lists.
@@ -413,11 +413,11 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
   retry_deleted_${RETRY}:
 !macroend
 
-Section "Winc" SEC_MAIN
+Section "Vinc" SEC_MAIN
   SectionIn RO
   SetShellVarContext current
   SetOutPath "$INSTDIR"
-  File "${SOURCE}\winc.exe"
+  File "${SOURCE}\vinc.exe"
   File "${SOURCE}\winc-pty.exe"
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
@@ -428,54 +428,54 @@ Section "Winc" SEC_MAIN
   File "${SOURCE}\winc-server-Darwin-x86_64"
   File "${SOURCE}\winc-server-Windows-x86_64"
   File "${SOURCE}\winc-server-Windows-aarch64"
-  File "${SOURCE}\winc.ico"
+  File "${SOURCE}\vinc.ico"
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\NOTICE"
   File "${SOURCE}\nsis\winc-installation"
   SetOutPath "$INSTDIR\bin"
-  File "${SOURCE}\bin\winc"
-  File "${SOURCE}\bin\winc.cmd"
+  File "${SOURCE}\bin\vinc"
+  File "${SOURCE}\bin\vinc.cmd"
   SetOutPath "$INSTDIR\icons"
   File "${SOURCE}\icons\*.ico"
   SetOutPath "$INSTDIR"
   !insertmacro UpdateUserPath "Add"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "Software\DEEIX\winc" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayName" "Winc"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "Publisher" "DEEIX"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayIcon" "$INSTDIR\winc.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "NoRepair" 1
-  ; The Start menu shows a shortcut's file name, and creating Winc.lnk over an existing winc.lnk
+  WriteRegStr HKCU "Software\DEEIX\vinc" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "DisplayName" "Vinc"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "Publisher" "DEEIX"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "DisplayIcon" "$INSTDIR\vinc.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "NoRepair" 1
+  ; The Start menu shows a shortcut's file name, and creating Vinc.lnk over an existing vinc.lnk
   ; keeps the existing file name, so any shortcut of that name is removed first.
-  Delete "$SMPROGRAMS\winc.lnk"
-  CreateShortcut "$SMPROGRAMS\Winc.lnk" "$INSTDIR\winc.exe" "" "$INSTDIR\winc.ico"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe" "FriendlyAppName" "Winc"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  Delete "$SMPROGRAMS\vinc.lnk"
+  CreateShortcut "$SMPROGRAMS\Vinc.lnk" "$INSTDIR\vinc.exe" "" "$INSTDIR\vinc.ico"
+  WriteRegStr HKCU "Software\Classes\Applications\vinc.exe" "FriendlyAppName" "Vinc"
+  WriteRegStr HKCU "Software\Classes\Applications\vinc.exe\DefaultIcon" "" "$INSTDIR\vinc.exe,0"
+  WriteRegStr HKCU "Software\Classes\Applications\vinc.exe\shell\open\command" "" '"$INSTDIR\vinc.exe" "%1"'
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro ForEachFileType UnlistFileType
   !insertmacro ForEachFileType RemoveFileTypeVerb
   !insertmacro ForEachFileType RegisterFileType
   !insertmacro RegisterProjectType
   !insertmacro RegisterUrlScheme
-  ; App Paths lets Explorer's address bar and the Run dialog resolve winc to winc.exe.
+  ; App Paths lets Explorer's address bar and the Run dialog resolve winc to vinc.exe.
   ; Omit the Path value to preserve the launched process's PATH.
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\winc.exe" "" "$INSTDIR\winc.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vinc.exe" "" "$INSTDIR\vinc.exe"
   ; The optional sections below record the choices again when they are selected.
   !insertmacro UnregisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "ContextMenu" 0
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "FileTypes" 0
+  WriteRegDWORD HKCU "Software\DEEIX\vinc" "ContextMenu" 0
+  WriteRegDWORD HKCU "Software\DEEIX\vinc" "FileTypes" 0
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
 ; Off by default in a new installation.
 Section /o "$(ContextMenuSection)" SEC_CONTEXT_MENU
   !insertmacro RegisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "ContextMenu" 1
+  WriteRegDWORD HKCU "Software\DEEIX\vinc" "ContextMenu" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -483,7 +483,7 @@ SectionEnd
 ; program to use.
 Section "$(FileTypesSection)" SEC_FILE_TYPES
   !insertmacro ForEachFileType ListFileType
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "FileTypes" 1
+  WriteRegDWORD HKCU "Software\DEEIX\vinc" "FileTypes" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -497,10 +497,10 @@ SectionEnd
 ; installation. An installation from before the choices were recorded keeps what it had: the context
 ; menu, which was always added, and no listing under the file types.
 Function .onInit
-  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayName"
+  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc" "DisplayName"
   ${GetParameters} $1
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\winc" "ContextMenu"
+  ReadRegDWORD $0 HKCU "Software\DEEIX\vinc" "ContextMenu"
   StrCmp $0 "" 0 context_menu_recorded
   StrCmp $3 "" context_menu_recorded
   StrCpy $0 "1"
@@ -514,7 +514,7 @@ Function .onInit
   !insertmacro SelectSection ${SEC_CONTEXT_MENU}
   context_menu_done:
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\winc" "FileTypes"
+  ReadRegDWORD $0 HKCU "Software\DEEIX\vinc" "FileTypes"
   StrCmp $0 "" 0 file_types_recorded
   StrCmp $3 "" file_types_recorded
   StrCpy $0 "0"
@@ -531,8 +531,8 @@ FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  Delete "$SMPROGRAMS\Winc.lnk"
-  Delete "$INSTDIR\winc.exe"
+  Delete "$SMPROGRAMS\Vinc.lnk"
+  Delete "$INSTDIR\vinc.exe"
   Delete "$INSTDIR\winc-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
@@ -543,26 +543,26 @@ Section "Uninstall"
   Delete "$INSTDIR\winc-server-Darwin-x86_64"
   Delete "$INSTDIR\winc-server-Windows-x86_64"
   Delete "$INSTDIR\winc-server-Windows-aarch64"
-  Delete "$INSTDIR\winc.ico"
+  Delete "$INSTDIR\vinc.ico"
   Delete "$INSTDIR\winc-installation"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"
   Delete "$INSTDIR\uninstall.exe"
   !insertmacro UpdateUserPath "Remove"
-  Delete "$INSTDIR\bin\winc"
-  Delete "$INSTDIR\bin\winc.cmd"
+  Delete "$INSTDIR\bin\vinc"
+  Delete "$INSTDIR\bin\vinc.cmd"
   RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\icons\*.ico"
   RMDir "$INSTDIR\icons"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "Software\DEEIX\winc"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc"
+  DeleteRegKey HKCU "Software\DEEIX\vinc"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc"
   !insertmacro ForEachFileType UnregisterFileType
   !insertmacro UnregisterProjectType
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro UnregisterContextMenu
-  DeleteRegKey HKCU "Software\Classes\Applications\winc.exe"
-  DeleteRegKey HKCU "Software\Classes\winc"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\winc.exe"
+  DeleteRegKey HKCU "Software\Classes\Applications\vinc.exe"
+  DeleteRegKey HKCU "Software\Classes\vinc"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vinc.exe"
   !insertmacro NotifyAssociationsChanged
 SectionEnd
