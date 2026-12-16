@@ -2,6 +2,8 @@
 
 use super::*;
 
+use winc_config::plugin::ButtonLocation;
+
 use crate::app::scroll::set_scroll_line;
 
 /// 预览滚动测量中每帧滚动的距离（逻辑像素）。
@@ -9,7 +11,18 @@ use crate::app::scroll::set_scroll_line;
 /// 取默认字号下约三行的高度：文本的滚动测量每帧滚动三行。
 const BENCH_PREVIEW_STEP: f32 = 60.0;
 
+/// 窗口持续不可见（最小化或完全被遮挡）满该时长后，释放可重建的预览位图缓存。
+///
+/// 60 秒长于常规窗口切换（`Cmd+Tab`），避免切回时闪烁；长时间放后台时释放 PDF、Markdown 图片
+/// 与大图缩放等位图缓存。
+const UNSEEN_RECLAIM_DELAY: Duration = Duration::from_secs(60);
+
 impl App {
+    /// 当前窗口是否是独立的设置窗口。
+    pub(crate) fn is_settings_window(&self) -> bool {
+        self.window.settings_only
+    }
+
     /// 是否为光标所在位置最上层的窗口。
     ///
     /// 只在 macOS 上查询，见 [`under_cursor`](crate::macos::under_cursor)；其他系统只把鼠标移动
@@ -31,6 +44,9 @@ impl App {
     /// 处理光标离开窗口：清除悬停状态，并解除标签宽度的锁定。
     pub(crate) fn cursor_left(&mut self) {
         self.pointer.cursor_inside = false;
+        if self.settings.hover.take().is_some() {
+            self.request_redraw();
+        }
         self.dismiss_lsp_hover();
         self.overlays.tooltip.lsp_dismissed = false;
         if self.tabs.width_lock.take().is_some() || self.preview.markdown.drag.clear_hover() {
@@ -83,7 +99,7 @@ impl App {
     ///
     /// 全屏的窗口不直接隐藏，否则留下黑色的全屏空间：还有别的窗口时它随后被关掉，由系统退出
     /// 全屏；否则先退出全屏，完成后再隐藏（[`App::finish_hiding`]）。
-    pub(super) fn hide_window(&mut self) {
+    pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
         #[cfg(target_os = "macos")]
         if let Some(window) = (self.window.handle.as_ref()).filter(|w| w.fullscreen().is_some())
@@ -119,6 +135,9 @@ impl App {
     /// 打开 `targets` 里的文件（目录跳过：已经是本窗口的目录），`文件:行:列` 跳到该位置，再把
     /// 窗口切到前台。
     pub(crate) fn open_files(&mut self, targets: &[crate::cli::Target]) {
+        if self.window.hidden && !self.store.problems.is_empty() {
+            self.refresh_config_notice(true);
+        }
         for target in targets {
             if self.is_folder(&target.path) {
                 continue;
@@ -156,19 +175,66 @@ impl App {
         {
             link.set_running(false);
         }
+        self.sync_unseen_reclaim();
         self.window.minimized
     }
 
     /// 窗口变得完全看不见或又看得见（`WindowEvent::Occluded`）。
     pub(super) fn set_occluded(&mut self, occluded: bool) {
         self.window.occluded = occluded;
+        if occluded {
+            self.frame.after_paint = None;
+        }
         let unseen = self.unseen();
         if let Some(renderer) = &mut self.frame.renderer {
             renderer.set_occluded(unseen);
         }
+        self.sync_unseen_reclaim();
         if !occluded {
             self.request_redraw();
         }
+    }
+
+    /// 各窗格是否存在可释放的预览位图缓存。
+    fn has_reclaimable_preview_bitmaps(&self) -> bool {
+        self.preview.has_reclaimable_bitmaps()
+            || self
+                .parked_previews()
+                .any(crate::app::preview::PanePreview::has_reclaimable_bitmaps)
+    }
+
+    /// 根据当前可见性更新后台位图回收的计时状态：进入不可见且存在可回收位图时开始计时，恢复可见时取消。
+    fn sync_unseen_reclaim(&mut self) {
+        if self.unseen() {
+            if matches!(self.window.unseen_reclaim, UnseenReclaim::Visible)
+                && self.has_reclaimable_preview_bitmaps()
+            {
+                self.window.unseen_reclaim =
+                    UnseenReclaim::Pending(Instant::now() + UNSEEN_RECLAIM_DELAY);
+            }
+        } else {
+            self.window.unseen_reclaim = UnseenReclaim::Visible;
+        }
+    }
+
+    /// 窗口持续不可见满 [`UNSEEN_RECLAIM_DELAY`] 时释放各窗格的预览位图缓存，返回下一次唤醒时刻。
+    pub(super) fn unseen_reclaim_tick(&mut self, now: Instant) -> Option<Instant> {
+        let UnseenReclaim::Pending(at) = self.window.unseen_reclaim else {
+            return None;
+        };
+        if !self.unseen() {
+            self.window.unseen_reclaim = UnseenReclaim::Visible;
+            return None;
+        }
+        if now < at {
+            return Some(at);
+        }
+        self.window.unseen_reclaim = UnseenReclaim::Reclaimed;
+        self.preview.release_bitmaps();
+        for preview in self.parked_previews_mut() {
+            preview.release_bitmaps();
+        }
+        None
     }
 
     /// 本窗口的字体和字形缓存，给之后新开的窗口共用。
@@ -219,18 +285,35 @@ impl App {
     /// 最小化期间系统报告的位置不在屏幕上，Windows 上为 (-32000, -32000)。本窗口隐藏，
     /// 或最小化且没有记下正常显示的位置时返回 `None`，新窗口改用上次关闭窗口时记下的位置。
     pub(crate) fn cascade_from(&self) -> Option<((f64, f64), f64)> {
+        let bounds = self.window_bounds()?;
+        Some((
+            super::placement::cascaded(bounds.position, bounds.scale),
+            bounds.scale,
+        ))
+    }
+
+    /// 返回本窗口的外框范围；用于将独立设置窗口居中显示在来源窗口所在的显示器上。隐藏或无法取得
+    /// 有效位置时返回 `None`。
+    pub(crate) fn window_bounds(&self) -> Option<super::WindowBounds> {
         let window = self.window.handle.as_ref()?;
         if self.window.hidden {
             return None;
         }
-        let (at, scale) = if window.is_minimized() == Some(true) {
+        if window.is_minimized() == Some(true) {
             let frame = self.window.frame?;
-            (frame.position?, frame.scale)
-        } else {
-            let at = window.outer_position().ok()?;
-            ((f64::from(at.x), f64::from(at.y)), window.scale_factor())
-        };
-        Some((super::placement::cascaded(at, scale), scale))
+            return Some(super::WindowBounds {
+                position: frame.position?,
+                size: (frame.width * frame.scale, frame.height * frame.scale),
+                scale: frame.scale,
+            });
+        }
+        let at = window.outer_position().ok()?;
+        let size = window.outer_size();
+        Some(super::WindowBounds {
+            position: (f64::from(at.x), f64::from(at.y)),
+            size: (f64::from(size.width), f64::from(size.height)),
+            scale: window.scale_factor(),
+        })
     }
 
     /// 窗口建不起来（系统窗口或渲染器）：还有别的窗口时只放弃这一个（标成关掉，应用层去掉它），
@@ -251,23 +334,76 @@ impl App {
 
     /// 按系统窗口更新 [`WindowState::fullscreen`]；进入、退出全屏都会改变窗口大小，在窗口大小
     /// 改变时调用。
+    ///
+    /// Windows 上窗口从全屏变为非全屏时，进入全屏前取消过的最大化在这里恢复，与退出全屏的途径
+    /// 无关。进入全屏前取消最大化引起的大小改变不是这种变化，不恢复。
     pub(in crate::app) fn sync_fullscreen(&mut self) {
         let window = self.window.handle.as_ref();
-        self.window.fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
+        let fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
+        #[cfg(windows)]
+        if self.window.fullscreen
+            && !fullscreen
+            && std::mem::take(&mut self.window.fullscreen_was_maximized)
+            && let Some(window) = window
+        {
+            window.set_maximized(true);
+        }
+        self.window.fullscreen = fullscreen;
     }
 
     /// 让窗口进入全屏；macOS 上窗口独占一个桌面空间。
-    pub(crate) fn enter_fullscreen(&self) {
+    pub(crate) fn enter_fullscreen(&mut self) {
         if let Some(window) = &self.window.handle {
+            // winit#4756：最大化的无装饰窗口直接全屏时，客户区仍被限制在工作区。
+            #[cfg(windows)]
+            if window.is_maximized() {
+                self.window.fullscreen_was_maximized = true;
+                window.set_maximized(false);
+            }
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
+    }
+
+    /// 当前窗口是否支持置顶。winit 在 Wayland 上不实现窗口层级的调整。
+    pub(in crate::app) fn can_toggle_always_on_top(&self) -> bool {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        self.window
+            .handle
+            .as_ref()
+            .and_then(|window| window.window_handle().ok())
+            .is_some_and(|handle| !matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
+    }
+
+    /// 切换当前窗口置顶（命令「切换窗口置顶」），其他窗口的层级不变；只在本次运行中有效。
+    ///
+    /// 置顶不改变界面上的任何内容，因此切换后给出提示。
+    pub(in crate::app) fn toggle_always_on_top(&mut self) {
+        use winit::window::WindowLevel;
+
+        let Some(window) = &self.window.handle else {
+            return;
+        };
+        let on = !self.window.always_on_top;
+        self.window.always_on_top = on;
+        window.set_window_level(if on {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        });
+        let message = if on {
+            winc_i18n::t!("window-always-on-top-on")
+        } else {
+            winc_i18n::t!("window-always-on-top-off")
+        };
+        self.notify(NoticeKind::Info, message);
     }
 
     /// 进入或退出全屏（命令「切换全屏」）。
     ///
     /// macOS 上「窗口」菜单的「进入全屏幕」（`⌃⌘F`）先于键位表收到按键，由 `AppKit` 切换，
     /// 不经过这里；命令面板和自定义的快捷键经过这里。
-    pub(in crate::app) fn toggle_fullscreen(&self) {
+    pub(in crate::app) fn toggle_fullscreen(&mut self) {
         if self.is_fullscreen() {
             if let Some(window) = &self.window.handle {
                 window.set_fullscreen(None);
@@ -291,6 +427,7 @@ impl App {
         }
         // 关着时系统当它看不见；显示之前先画好一帧，不等 `Occluded(false)`。
         self.set_occluded(false);
+        self.ensure_open_terminal_tab();
         self.relayout();
         self.request_redraw();
         self.redraw();
@@ -308,8 +445,7 @@ impl App {
     pub(super) fn place_traffic_lights(&self) {
         #[cfg(target_os = "macos")]
         if let (Some(window), Some(lights)) = (&self.window.handle, &self.link.traffic_lights)
-            && let Some(end) = lights.place()
-            && crate::layout::set_traffic_lights_end(end as f32)
+            && lights.place()
         {
             // 每次重绘都会重新计算布局。
             window.request_redraw();
@@ -320,6 +456,9 @@ impl App {
     ///
     /// 窗口尺寸、面板宽度、标签或预览状态变化后调用；面板跟着焦点关闭也在这一步完成。
     pub(crate) fn relayout(&mut self) {
+        if self.snippet.is_some() {
+            self.sync_snippet();
+        }
         self.sync_editor_terminal_focus();
         self.track_recent_tabs();
         self.note_terminal_tab_position();
@@ -349,7 +488,7 @@ impl App {
         if self.bars.find.replace_open && !self.can_replace() {
             self.bars.find.replace_open = false;
             if self.focus == Focus::Replace {
-                self.focus = Focus::Search;
+                self.set_focus(Focus::Search);
             }
         }
         let Some(renderer) = &self.frame.renderer else {
@@ -365,23 +504,9 @@ impl App {
         } else {
             ISLAND_MARGIN
         };
-        let rows = match (
-            self.bars.find.open && self.editor.active.is_some(),
-            self.bars.find.replace_open,
-        ) {
-            (false, _) => 0,
-            (true, false) => 1,
-            (true, true) => 2,
-        };
-        // ⌘P 面板高度随结果数变化：至少一行（显示「正在整理文件…」「没有匹配」），最多
-        // `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
-        let picker_rows = if self.overlays.picker.open {
-            let room =
-                (h - status_height - TOP_BAR_END - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
-            let most = ((room / PICKER_ROW).floor() as usize).clamp(1, PICKER_MAX_ROWS);
-            self.overlays.picker.hits.len().clamp(1, most)
-        } else {
-            0
+        let rows = match self.bars.find.open && self.editor.active.is_some() {
+            true => self.bars.find.row_heights(),
+            false => (0.0, 0.0),
         };
         let (panel, shown) = (self.panels.sidebar.width, self.sidebar_shown());
         self.layout = Layout::compute(
@@ -390,35 +515,61 @@ impl App {
             panel,
             shown,
             rows,
-            picker_rows,
             self.gutter_width(),
             status_height,
+            self.left_end(),
         );
         // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
         // 字形才有笔画可见。
         self.layout.minimap_row_height = (MINIMAP_ROW * scale).floor().max(2.0) / scale;
-        // 差异标签：查找条放在差异的标题栏下面，不遮住标题栏右端的按钮。
-        let diff = self.editor.active().and_then(|d| d.diff.as_deref());
-        if let Some(view) = diff.filter(|_| self.layout.search.h > 0.0) {
-            self.layout.search.y += crate::app::diff::diff_top(view);
-        }
 
         self.place_git_panel();
         self.place_terminal();
+        self.place_docked_outline();
         self.place_window_controls();
         self.place_panes();
-        self.place_editor_parts();
-        // 快速打开以整个窗口为基准，侧栏和终端的宽度不影响其位置。
-        if self.overlays.picker.open && self.picker_in_text_mode() {
-            let window = self.layout.window;
-            let width = PICKER_WIDTH.min(window.w - 48.0).max(0.0);
-            self.layout.picker.w = width;
-            self.layout.picker.x = (window.x + (window.w - width) / 2.0).round();
+        // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。
+        self.fit_merge_review();
+        // 查找条放在差异标题栏下面，「未提交的更改」（含换进某一段期间）放在工具栏和段头下面，
+        // 不遮住按钮。拆分时窗格会重新放置查找条，因此在窗格之后下移。
+        let doc = self.editor.active().map(|d| d.id);
+        let top = if self.combined_tab().is_some_and(|t| Some(t.doc) == doc) {
+            Some(crate::app::diff::DIFF_HEADER + crate::app::git::combined::SECTION_ROW)
+        } else {
+            let diff = self.editor.active().and_then(|d| d.diff.as_deref());
+            diff.map(crate::app::diff::diff_top)
+        };
+        if let Some(top) = top.filter(|_| self.layout.search.h > 0.0) {
+            self.layout.search.y += top;
         }
-        // 从文件侧栏打开的按文件名搜索占满整个窗口。
+        self.sync_plugin_selection();
+        self.sync_plugin_buttons();
+        if !self.showing_background_pane()
+            && !self
+                .visible_plugin_buttons(ButtonLocation::Toolbar)
+                .is_empty()
+        {
+            self.layout.reserve_plugin_toolbar();
+        }
+        // 快速打开面板至少显示一行，最多显示 `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
+        if self.overlays.picker.open {
+            let bar = self.layout.plugin_toolbar;
+            let top = if bar.y == TOP_BAR_END {
+                bar.bottom()
+            } else {
+                TOP_BAR_END
+            };
+            let room = (h - status_height - top - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
+            let most = ((room / PICKER_ROW).floor() as usize).clamp(1, PICKER_MAX_ROWS);
+            self.layout
+                .place_picker(self.overlays.picker.hits.len().clamp(1, most), top);
+        }
+                // 从文件侧栏打开的按文件名搜索占满整个窗口。
         if self.overlays.picker.open && self.overlays.picker.maximized {
             self.layout.picker = self.layout.window;
         }
+        self.place_editor_parts();
+
         // 依附于触发位置的浮层在终端、窗格都排好以后再放。
         self.place_places();
         self.place_git_picker();
@@ -428,6 +579,7 @@ impl App {
         }
 
         self.place_outline();
+        self.place_tree_filter();
         // 搜索有自己的列表，不能命中工作区文件树原来的区域。
         if self.panels.sidebar.view == SidebarView::Search {
             let tree = self.layout.tree;
@@ -438,6 +590,8 @@ impl App {
         // 新建、重开的终端标签此时才有名字。
         self.sync_terminal_editor_titles();
         self.prepare_combined();
+        // 插件按钮已按当前标签排好，插件设置页「按钮与命令」一组随之更新。
+        self.refresh_plugin_shown();
     }
 
     /// 在编辑区里放置随当前标签变化的部分：标签栏右端的按钮、分栏预览、合并的两侧、缩略图。
@@ -446,6 +600,7 @@ impl App {
         self.place_preview_button();
         self.place_browser_button();
         self.place_run_button();
+        self.place_plugin_buttons();
         self.place_split();
         self.place_merge_panes();
         self.place_minimap();
@@ -560,60 +715,39 @@ impl App {
         );
     }
 
-    /// 分栏预览：编辑区左右分开，一边是行号栏和文字，另一边画预览，中间一道分隔线。预览默认在
-    /// 右边，`split_preview_left` 为真时在左边。
+    /// 分栏预览：编辑区按 [`App::split_position`] 左右或上下分开，一边是行号栏和文字，另一边
+    /// 画预览，中间一道分隔线。
     ///
-    /// 左边占的比例按 `split_share`（默认各占一半），两边都至少留 `SPLIT_MIN`。编辑区太窄、
-    /// 两边都放不下 `SPLIT_MIN` 时不分，只显示源代码。
+    /// 在前的一边（左边或上边）占的比例按 `split_share`（默认各占一半），两边都至少留
+    /// `SPLIT_MIN`。编辑区太窄（上下分栏时太矮）、两边都放不下 `SPLIT_MIN` 时不分，只显示源代码。
     fn place_split(&mut self) {
-        // 分栏时每一半的最小宽度（逻辑像素，取自调参）。
+        // 分栏时每一边的最小宽度或高度（逻辑像素，取自调参）。
         const SPLIT_MIN: f32 = 240.0;
         // 分隔线两侧各放宽的可拖动范围（逻辑像素，取自调参）。
         const GRIP: f32 = 4.0;
         let share = self.preview.split_share.unwrap_or(0.5);
+        let position = self.split_position();
         let l = &mut self.layout;
         l.split = Rect::default();
         l.split_divider = Rect::default();
         let split = self.editor.active().map(|d| d.preview_mode());
-        if split != Some(winc_editor::PreviewMode::Split) || l.editor.w < SPLIT_MIN * 2.0 {
+        let total = if position.vertical() {
+            l.editor.h
+        } else {
+            l.editor.w
+        };
+        if split != Some(winc_editor::PreviewMode::Split) || total < SPLIT_MIN * 2.0 {
             return;
         }
-        let left = (l.editor.w * share)
-            .round()
-            .clamp(SPLIT_MIN, l.editor.w - SPLIT_MIN);
-        l.split_divider = Rect::new(
-            l.editor.x + left - GRIP,
-            l.editor.y,
-            2.0 * GRIP + 1.0,
-            l.editor.h,
-        );
-        let (editor_width, shrink) = if self.config.split_preview_left == Some(true) {
-            l.split = Rect::new(l.editor.x, l.editor.y, left, l.editor.h);
-            let shift = left + 1.0;
-            let width = l.editor.w - shift;
-            l.editor.x += shift;
-            l.gutter.x += shift;
-            l.text.x += shift;
-            if l.search.h > 0.0 {
-                // 编辑区右边缘不变，横向空间不足时收窄查找条。
-                let search_width = l.search.w.min(width - SCROLLBAR_HIT - 16.0);
-                l.search.x += l.search.w - search_width;
-                l.search.w = search_width;
-            }
-            (width, shift)
+        let first = (total * share).round().clamp(SPLIT_MIN, total - SPLIT_MIN);
+        let e = l.editor;
+        if position.vertical() {
+            l.split_divider = Rect::new(e.x, e.y + first - GRIP, e.w, 2.0 * GRIP + 1.0);
+            place_split_rows(l, position.preview_first(), first);
         } else {
-            let shrink = l.editor.w - left;
-            l.split = Rect::new(
-                l.editor.x + left + 1.0,
-                l.editor.y,
-                shrink - 1.0,
-                l.editor.h,
-            );
-            l.search.x -= shrink;
-            (left, shrink)
-        };
-        l.editor.w = editor_width;
-        l.text.w = (l.text.w - shrink).max(0.0);
+            l.split_divider = Rect::new(e.x + first - GRIP, e.y, 2.0 * GRIP + 1.0, e.h);
+            place_split_columns(l, position.preview_first(), first);
+        }
     }
 
     /// 终端面板开着时从编辑区划出空间：先从右边切出整个一栏，再从剩下的编辑区卡片下面切出
@@ -689,12 +823,8 @@ impl App {
             for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
                 rect.w = (rect.w - shrink).max(0.0);
             }
-            // 查找条贴着编辑区右边；⌘P 面板在编辑区里居中，放不下时变窄。
+            // 查找条贴着编辑区右边。
             l.search.x -= shrink;
-            if l.picker.w > 0.0 {
-                l.picker.w = l.picker.w.min(l.editor.w - 48.0).max(0.0);
-                l.picker.x = (l.editor.x + (l.editor.w - l.picker.w) / 2.0).round();
-            }
             let top = l.top_bar.y;
             let h = l.editor.bottom() - top;
             (
@@ -871,13 +1001,49 @@ impl App {
         drawn
     }
 
+    /// 立即同步绘制一帧，不等待下一轮事件循环，画法与平常的一帧相同（见 `App::prepare_frame`）。
+    pub(in crate::app) fn paint_now(&mut self) {
+        self.prepare_frame();
+        if let Some(mut renderer) = self.frame.renderer.take() {
+            self.declare_base(&mut renderer);
+            self.draw_scrolled(&mut renderer);
+            self.frame.renderer = Some(renderer);
+        }
+    }
+
+    /// 同步绘制是否要改为等合成器的帧回调：Wayland 上合成器还占着窗口的缓冲时，呈现会一直等到
+    /// 它释放，而所有窗口共用一个界面线程。收到帧回调后的重绘（`RedrawRequested`）不会遇到这种
+    /// 等待。
+    pub(in crate::app) fn waits_for_callback(&self) -> bool {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(window) = &self.window.handle {
+            return crate::wayland::is_wayland(window);
+        }
+        false
+    }
+
+    /// 先画一帧再执行 `then`：做 `then` 需要这一帧留下的布局和命中区域。
+    ///
+    /// 需要等帧回调时（见 [`App::waits_for_callback`]）改为请求重绘，`then` 在下一帧画好后
+    /// 执行。
+    pub(in crate::app) fn paint_then(&mut self, then: impl FnOnce(&mut App) + 'static) {
+        if self.waits_for_callback() {
+            self.frame.after_paint = Some(Box::new(then));
+            self.request_redraw();
+        } else {
+            self.paint_now();
+            then(self);
+        }
+    }
+
     /// 绘制一帧并提交。
     ///
     /// 窗口看不见时跳过绘制；当前标签还在后台读取时保留上一帧；绘制后重新判断悬停目标，
     /// 并安排下一帧。
     pub(super) fn redraw(&mut self) {
-        // 看不见时不画（`dirty` 留着），又看得见时再画。
+        // 看不见时不画（`dirty` 留着），又看得见时再画；不再保留过期的帧后回调。
         if self.unseen() {
+            self.frame.after_paint = None;
             return;
         }
         // 切换标签的路径很多，个别没经过 `activate_tab` 的也在绘制之前开始读（见
@@ -932,17 +1098,24 @@ impl App {
             (self.frame.frame_log).record(elapsed, refresh, size, reclaimed);
         }
         self.refresh_hover();
+        if let Some(then) = self.frame.after_paint.take() {
+            then(self);
+        }
         // 命中测试区域随本帧的布局更新；两帧之间的落指与抬手由 `on_touch` 另行同步。
         #[cfg(windows)]
         self.sync_window_input();
 
         // 高亮状态尚未推算完、大文件尚未搜完时，马上绘制下一帧，不按刷新率等：每帧本身有预算
-        // （高亮 `HIGHLIGHT_BUDGET` 行、查找一个 8 ms 的时间片），已经不比刷新间隔短，按刷新率
+        // （括号对 `BRACKET_BUDGET` 行、查找一个 8 ms 的时间片），已经不比刷新间隔短，按刷新率
         // 等反而常常错过一次刷新。
         let searching =
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();
-        self.frame.dirty |=
-            self.caches.highlight_pending || (searching && !self.bars.search.is_complete());
+        // 表格中的查找不推进文本结果：此时不按文本搜索的完成状态要求下一帧。
+        let table = self.table_find_subject()
+            && (self.bars.find.open || self.preview.table_search.has_pending());
+        self.frame.dirty |= self.caches.highlight_pending
+            || (searching && !table && !self.bars.search.is_complete())
+            || self.table_find_scanning();
         // 终端查找同样按时间片进行：这一帧之后再找一个时间片，没找完就马上绘制下一帧。
         self.frame.dirty |= self.terminal_find_tick();
         // 动画帧按显示器的刷新率安排。winit 在 macOS 上请求重画后立即绘制，不等待屏幕刷新，
@@ -1093,27 +1266,49 @@ fn focus_window(window: &Window) {
     window.focus_window();
 }
 
+/// 窗口持续不可见时的预览位图回收状态。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum UnseenReclaim {
+    /// 窗口可见，不计时。
+    #[default]
+    Visible,
+    /// 已进入不可见状态，到达该时刻后释放预览位图缓存。
+    Pending(Instant),
+    /// 本次不可见期间已释放过，恢复可见前不再重复计时。
+    Reclaimed,
+}
+
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
+    /// 顶栏两端窗口按钮的排布：各按钮在哪一端、按什么顺序（见 `WindowControls`）。
+    ///
+    /// 建窗口时按桌面的设置确定（Linux 上见 `crate::gnome`），设置变化时更新。
+    pub(in crate::app) buttons: WindowControls,
     pub(crate) focused: bool,
     /// 窗口是否已关闭（隐藏）而应用仍在运行。
     ///
     /// macOS 上关闭窗口不退出应用，点击程序坞中的图标时重新显示窗口。
     pub(crate) hidden: bool,
+    /// 当前窗口是否仅用于承载独立「设置」界面。
+    pub(crate) settings_only: bool,
     /// 窗口正常显示（未最大化、全屏或最小化）时的大小和位置，关闭时记录。
     ///
     /// 最小化期间不更新；从最小化的窗口打开新窗口时按该位置错开（见 `App::cascade_from`）。
     pub(crate) frame: Option<winc_config::WindowFrame>,
     /// 下一次记录 `frame` 的时刻（见 `App::window_frame_tick`）；没有待记录的变化时为 `None`。
     pub(in crate::app) frame_due: Option<Instant>,
+    /// 最近一次已写入状态文件的（目录键，窗口位置与最大化状态），避免未变化时重复写盘。
+    pub(in crate::app) persisted_frame: Option<(Option<PathBuf>, winc_config::WindowFrame)>,
     /// 窗口是否完全不可见（被遮挡、最小化或位于其他桌面）；不可见时不绘制，窗口画面标记为可清除。
     pub(in crate::app) occluded: bool,
     /// 窗口是否因最小化而尺寸为 0：Windows 上最小化时如此，且不发出 `WindowEvent::Occluded`。
     /// 为真时同样不绘制，也不按 0 尺寸重新排版：按 0 尺寸排版的一帧会改变各区域的滚动位置。
     pub(in crate::app) minimized: bool,
+    /// 窗口持续不可见时的预览位图回收状态（见 [`App::unseen_reclaim_tick`]）。
+    pub(in crate::app) unseen_reclaim: UnseenReclaim,
     /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
     #[cfg(target_os = "macos")]
     pub(in crate::app) hide_after_fullscreen: bool,
@@ -1121,7 +1316,7 @@ pub struct WindowState {
     #[cfg(target_os = "macos")]
     pub(in crate::app) published: Option<crate::app::selected::Picked>,
     /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(in crate::app) primary: Option<crate::app::selected::Picked>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
@@ -1129,6 +1324,11 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
+    /// 为进入全屏临时还原了最大化窗口；退出全屏时取出并清零，以恢复最大化。
+    #[cfg(windows)]
+    pub(in crate::app) fullscreen_was_maximized: bool,
+    /// 窗口是否置顶（见 `App::toggle_always_on_top`）。
+    always_on_top: bool,
     /// 系统窗口四角的圆角半径（系统逻辑像素，不含界面缩放；顺序为左上、右上、右下、左下）。
     ///
     /// 由 `App::sync_window_corners` 更新；没有圆角或无法读取时为 0。
@@ -1143,24 +1343,209 @@ impl Default for WindowState {
         Self {
             handle: None,
             controls: false,
+            buttons: WindowControls::default(),
             focused: true,
             hidden: false,
+            settings_only: false,
             frame: None,
             frame_due: None,
+            persisted_frame: None,
             occluded: false,
             minimized: false,
+            unseen_reclaim: UnseenReclaim::Visible,
             #[cfg(target_os = "macos")]
             hide_after_fullscreen: false,
             #[cfg(target_os = "macos")]
             published: None,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(target_os = "linux")]
             primary: None,
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
+            #[cfg(windows)]
+            fullscreen_was_maximized: false,
+            always_on_top: false,
             corner_radii: [0.0; 4],
             #[cfg(windows)]
             corners_supported: false,
         }
+    }
+}
+
+/// 左右分栏：左边宽 `first`，`preview_left` 为真时预览在左边。
+fn place_split_columns(l: &mut Layout, preview_left: bool, first: f32) {
+    let (editor_width, shrink) = if preview_left {
+        l.split = Rect::new(l.editor.x, l.editor.y, first, l.editor.h);
+        let shift = first + 1.0;
+        let width = l.editor.w - shift;
+        l.editor.x += shift;
+        l.gutter.x += shift;
+        l.text.x += shift;
+        if l.search.h > 0.0 {
+            // 编辑区右边缘不变，横向空间不足时收窄查找条。
+            let search_width = l.search.w.min(width - SCROLLBAR_HIT - 16.0);
+            l.search.x += l.search.w - search_width;
+            l.search.w = search_width;
+        }
+        (width, shift)
+    } else {
+        let shrink = l.editor.w - first;
+        l.split = Rect::new(
+            l.editor.x + first + 1.0,
+            l.editor.y,
+            shrink - 1.0,
+            l.editor.h,
+        );
+        l.search.x -= shrink;
+        (first, shrink)
+    };
+    l.editor.w = editor_width;
+    l.text.w = (l.text.w - shrink).max(0.0);
+}
+
+/// 上下分栏：上边高 `first`，`preview_top` 为真时预览在上边。查找条随源代码一边的上边缘。
+fn place_split_rows(l: &mut Layout, preview_top: bool, first: f32) {
+    let height = if preview_top {
+        l.split = Rect::new(l.editor.x, l.editor.y, l.editor.w, first);
+        let shift = first + 1.0;
+        for rect in [&mut l.editor, &mut l.gutter, &mut l.text] {
+            rect.y += shift;
+        }
+        if l.search.h > 0.0 {
+            l.search.y += shift;
+        }
+        l.editor.h - shift
+    } else {
+        let rest = l.editor.h - first;
+        l.split = Rect::new(l.editor.x, l.editor.y + first + 1.0, l.editor.w, rest - 1.0);
+        first
+    };
+    for rect in [&mut l.editor, &mut l.gutter, &mut l.text] {
+        rect.h = height;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn after_paint_is_cleared_on_blur_and_occlusion() {
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        app.frame.after_paint = Some(Box::new(|_| {}));
+        app.focus_changed(false);
+        assert!(app.frame.after_paint.is_none());
+
+        app.frame.after_paint = Some(Box::new(|_| {}));
+        app.set_occluded(true);
+        assert!(app.frame.after_paint.is_none());
+    }
+
+    #[test]
+    fn unseen_reclaim_releases_preview_bitmaps_after_delay() {
+        use winc_preview::image::{Picture, Pixels, Source};
+
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        // Without preview bitmaps, occlusion should not arm a background timer.
+        app.set_occluded(true);
+        assert_eq!(app.window.unseen_reclaim, UnseenReclaim::Visible);
+        app.set_occluded(false);
+
+        let pixels = Arc::new(Pixels {
+            width: 2,
+            height: 2,
+            rgba: vec![255; 16],
+        });
+        let picture = Arc::new(Picture {
+            width: 2,
+            height: 2,
+            format: "PNG",
+            file_size: 16,
+            source: Source::Raster(Pixels {
+                width: 2,
+                height: 2,
+                rgba: vec![255; 16],
+            }),
+            transparent: false,
+            density: 1,
+        });
+        let image_path = PathBuf::from("demo.png");
+
+        app.preview.pdf.rendered.insert(0, Arc::clone(&pixels));
+        app.preview.pdf.thumbs.insert(0, Arc::clone(&pixels));
+        app.preview.markdown.images.insert(
+            image_path.clone(),
+            crate::app::preview::markdown::ImageSlot::Ready {
+                width: 2,
+                height: 2,
+                density: 1,
+                picture: Some(Arc::clone(&picture)),
+                pixels: vec![Arc::clone(&pixels)],
+                drawing: Vec::new(),
+            },
+        );
+        app.preview.picture_cache = Some(crate::app::preview::images::PictureCache {
+            doc: DocumentId(1),
+            picture,
+            sharp: None,
+            base: Some(Pixels {
+                width: 2,
+                height: 2,
+                rgba: vec![255; 16],
+            }),
+        });
+
+        app.set_occluded(true);
+        let deadline = match app.window.unseen_reclaim {
+            UnseenReclaim::Pending(at) => at,
+            other => panic!("expected Pending, got {other:?}"),
+        };
+        assert_eq!(
+            app.unseen_reclaim_tick(deadline - Duration::from_secs(1)),
+            Some(deadline)
+        );
+        assert!(!app.preview.pdf.rendered.is_empty());
+        assert!(app.preview.picture_cache.is_some());
+
+        // Becoming visible before the deadline cancels reclamation without dropping caches.
+        app.set_occluded(false);
+        assert_eq!(app.window.unseen_reclaim, UnseenReclaim::Visible);
+        assert_eq!(
+            app.unseen_reclaim_tick(deadline + Duration::from_secs(1)),
+            None
+        );
+        assert!(!app.preview.pdf.rendered.is_empty());
+
+        // Staying unseen past the deadline releases bitmaps while preserving Markdown slot dimensions.
+        app.set_occluded(true);
+        let deadline = match app.window.unseen_reclaim {
+            UnseenReclaim::Pending(at) => at,
+            other => panic!("expected Pending, got {other:?}"),
+        };
+        assert_eq!(app.unseen_reclaim_tick(deadline), None);
+        assert_eq!(app.window.unseen_reclaim, UnseenReclaim::Reclaimed);
+        assert!(app.preview.pdf.rendered.is_empty());
+        assert!(app.preview.pdf.thumbs.is_empty());
+        assert!(app.preview.picture_cache.is_none());
+        assert!(matches!(
+            app.preview.markdown.images.get(&image_path),
+            Some(crate::app::preview::markdown::ImageSlot::Ready {
+                width: 2,
+                height: 2,
+                picture: None,
+                pixels,
+                ..
+            }) if pixels.is_empty()
+        ));
+
+        // Repeated occlusion events while already reclaimed do not re-arm the timer.
+        app.set_occluded(true);
+        assert_eq!(app.window.unseen_reclaim, UnseenReclaim::Reclaimed);
     }
 }

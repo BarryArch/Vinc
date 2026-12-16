@@ -57,7 +57,7 @@ pub(super) fn draw(
         draw_side(app, frame, view, parts, scroll.x, *side, rows);
         let pane = parts.panes[*side].rect;
         // 右侧留出滚动条的拖动区域。
-        let width = (body.right() - SCROLLBAR_HIT - pane.x).clamp(0.0, pane.w);
+        let width = (body.right() - SCROLLBAR_HIT - pane.x).clamp(0.0, pane.w.max(0.0));
         pinned.extend(rows.iter().map(|row| {
             let band = Rect::new(pane.x, pane.y + row.y, width, lh).intersect(pane);
             (band, DiffTarget::Sticky(*side, row.line))
@@ -91,7 +91,7 @@ fn pinned_rows(
         _ => 0,
     };
     let partial = part > 0 || top.fract() > 0.0;
-    let tab_width = app.editor.tab_width;
+    let tab_width = app.editor.active_tab_width();
     let (scopes, settled) = view
         .side_mut(side)
         .sticky_scopes(&lines, partial, max, tab_width);
@@ -146,8 +146,7 @@ fn draw_side(
 ) {
     let pane = parts.panes[side];
     let source = view.side(side);
-    let language = source.highlighter.language();
-    let tab_width = app.editor.tab_width;
+    let tab_width = app.editor.active_tab_width();
     let origin_x = pane.text.x + DIFF_TEXT_PAD - scroll_x;
     let (mut chars, mut tokens, mut number) = (Vec::new(), Vec::new(), String::new());
     let hovered =
@@ -166,13 +165,7 @@ fn draw_side(
             }
             draw_line_number(app, frame, &pane, line, baseline, &mut number);
             line_chars(source, line, &mut chars);
-            // 尚未推算到该行的高亮状态时按普通文本绘制，推算完成后的下一帧显示语法着色。
-            match source.highlighter.known_state(line) {
-                Some(state) => {
-                    winc_syntax::highlight_line(language, &chars, state, &mut tokens);
-                }
-                None => tokens.clear(),
-            }
+            source.highlighter.known_tokens(line, &mut tokens);
             draw_glyphs(
                 app, frame, &chars, &tokens, origin_x, baseline, tab_width, pane.text,
             );

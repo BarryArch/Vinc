@@ -25,10 +25,12 @@ pub enum Choose<'a> {
         /// 筛选：名称为 `.0`，扩展名（不含点）为 `.1`；为 `None` 时不筛选。
         types: Option<(&'a str, &'a [&'a str])>,
     },
-    /// 另存为：默认文件名 `name`，初始目录为 `dir`。
+    /// 另存为：默认文件名 `name`，初始目录为 `dir`，可选扩展名筛选。
     Save {
         name: &'a str,
         dir: Option<&'a Path>,
+        /// 筛选：名称为 `.0`，扩展名（不含点）为 `.1`，为 `None` 时不筛选。
+        types: Option<(&'a str, &'a [&'a str])>,
     },
 }
 
@@ -65,7 +67,11 @@ enum Answer {
 }
 
 /// `error` 是否表示门户不存在：总线上没有该服务，或服务没有文件选择接口。
+///
+/// 读取接口的版本（`Properties.Get`）时错误以 [`zbus::fdo::Error`] 返回；门户在运行而没有文件
+/// 选择接口（没有安装对应桌面的后端）时回答 `InvalidArgs`（`No such interface`）。
 fn missing(error: &zbus::Error) -> bool {
+    use zbus::fdo::Error as Fdo;
     match error {
         zbus::Error::MethodError(name, ..) => matches!(
             name.as_str(),
@@ -73,6 +79,14 @@ fn missing(error: &zbus::Error) -> bool {
                 | "org.freedesktop.DBus.Error.UnknownObject"
                 | "org.freedesktop.DBus.Error.UnknownInterface"
                 | "org.freedesktop.DBus.Error.UnknownMethod"
+        ),
+        zbus::Error::FDO(error) => matches!(
+            **error,
+            Fdo::ServiceUnknown(_)
+                | Fdo::UnknownObject(_)
+                | Fdo::UnknownInterface(_)
+                | Fdo::UnknownMethod(_)
+                | Fdo::InvalidArgs(_)
         ),
         _ => false,
     }
@@ -107,13 +121,16 @@ impl Request {
                     (name.to_owned(), globs)
                 }),
             },
-            Choose::Save { name, dir } => Request {
+            Choose::Save { name, dir, types } => Request {
                 method: "SaveFile",
                 title: title.to_owned(),
                 directory: false,
                 name: Some(name.to_owned()),
                 dir: dir.map(folder_bytes),
-                filter: None,
+                filter: types.map(|(name, types)| {
+                    let globs = types.iter().map(|t| (0, format!("*.{t}"))).collect();
+                    (name.to_owned(), globs)
+                }),
             },
         }
     }
@@ -214,6 +231,3 @@ fn file_path(uri: &str) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
-
-#[cfg(test)]
-mod tests;

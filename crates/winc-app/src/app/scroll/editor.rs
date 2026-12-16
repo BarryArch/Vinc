@@ -184,6 +184,17 @@ impl App {
             .is_some_and(|glide| self.editor.active().is_some_and(|doc| doc.id == glide.doc))
     }
 
+    /// Markdown 预览是否正在平滑滚动（打字机模式或跳转过渡）。
+    ///
+    /// 这种滚动随光标移动开始，移动中的预览光标应跟着目标走；普通滚轮滚动不在此列，光标随文字
+    /// 直接移动，不额外滞后。
+    pub(crate) fn markdown_caret_scrolls(&self) -> bool {
+        self.scroll
+            .pane_glides
+            .iter()
+            .any(|glide| glide.target == ScrollTarget::Markdown)
+    }
+
     /// 结束编辑区的平滑滚动，滚动位置停在此刻屏幕上显示的位置。
     ///
     /// 用于用户直接控制滚动（按下鼠标、滚轮、触摸、拖动滚动条或缩略图）时：此后的命中测试和
@@ -286,7 +297,10 @@ impl App {
         // 不换行时每行只显示前 `MAX_LINE_CHARS` 个字符；光标超出时滚动到显示部分的末尾，
         // 避免文本区滚动到没有内容的位置。
         let col = col.min(doc.line_limit(line));
-        let caret_x = doc.col_to_cell(line, col, tab_width) as f32 * cell;
+        let caret_x = self
+            .metrics
+            .text_x(0.0)
+            .x(doc.col_to_x(line, col, tab_width));
         let margin = cell * 4.0;
         let right = width - pad - margin - SCROLLBAR_HIT;
 
@@ -300,12 +314,14 @@ impl App {
     /// 把当前文档的纵向和横向滚动位置限制在有效范围内；纵向上限见 [`Self::scroll_limit`]。
     pub(in crate::app) fn clamp_scroll(&mut self) {
         let max_scroll = self.scroll_limit();
+        // 合并差异标签的文档本身是空的，横向范围按其中的各段。
+        let combined = self.combined_tab().map(|tab| tab.doc);
 
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
         set_scroll_line(doc, doc.scroll_line.clamp(0.0, max_scroll));
-        if doc.diff.is_some() {
+        if doc.diff.is_some() || combined == Some(doc.id) {
             // 差异的两侧共用一个横向滚动位置。
             let max_x = self.diff_hscroll().map_or(0.0, |h| h.max);
             if let Some(doc) = self.editor.active_mut() {

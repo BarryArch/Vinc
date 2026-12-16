@@ -90,6 +90,22 @@ impl PickerMotion {
     }
 }
 
+/// 输入框中的文字 `query` 写的是存在的文件时返回其路径：绝对路径，或以 `~` 开头的路径。
+pub(crate) fn typed_path(query: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let query = query.trim();
+    let path = match query.strip_prefix('~') {
+        Some(rest) => home?.join(rest.trim_start_matches(['/', '\\'])),
+        None => PathBuf::from(query),
+    };
+    (path.is_absolute() && winc_backend::fs::is_file(&path)).then_some(path)
+}
+
+/// 用户的主目录；相应的环境变量未设置时为 `None`。
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(name).map(PathBuf::from)
+}
+
 impl App {
     /// 返回文件列表第 `i` 行（`Picker::hits` 中的下标）路径里命中查询的字符下标，绘制时标出
     /// 这些字符；末尾的位置不参与匹配。
@@ -111,16 +127,81 @@ impl App {
         dotted.unwrap_or(query).to_owned()
     }
 
-    /// 打开面板；没有打开目录时在状态栏提示。
+    /// 命令「打开 WSL 目录」：只有一个发行版时直接打开目录选择框，有多个时在面板中列出供选择。
+    pub(in crate::app) fn open_wsl_folder(&mut self) {
+        match crate::system::wsl_distributions() {
+            [] => {}
+            [only] => self.pick(Pick::WslFolder(only.clone())),
+            _ => {
+                if self.overlays.picker.open {
+                    self.close_picker();
+                }
+                self.finish_name_input();
+                let doc = self.editor.active().map(|d| d.id);
+                let picker = &mut self.overlays.picker;
+                picker.wsl_distros = true;
+                picker.open = true;
+                picker.doc = doc;
+                picker.input.set_text("");
+                picker.selected = 0;
+                picker.scroll = 0.0;
+                self.set_focus(Focus::Picker);
+                self.picker_refresh();
+                self.relayout();
+                self.reset_blink();
+                self.request_redraw();
+            }
+        }
+    }
+
+    /// 按查询筛选 WSL 发行版：没有查询时按注册表顺序列出；有查询时按匹配度排列。
+    pub(in crate::app) fn wsl_picker_refresh(&mut self) {
+        use crate::app::input::palette::{needle, rate};
+        let needle = needle(self.overlays.picker.input.text());
+        let distros = crate::system::wsl_distributions();
+        self.overlays.picker.hits = if needle.is_empty() {
+            (0..distros.len()).collect()
+        } else {
+            let mut ranked: Vec<(u32, usize)> = (distros.iter().enumerate())
+                .filter_map(|(i, name)| Some((rate(&needle, name)?, i)))
+                .collect();
+            ranked.sort_unstable();
+            ranked.into_iter().map(|(_, i)| i).collect()
+        };
+    }
+
+    /// 第 `row` 行（`Picker::hits` 中的下标）的发行版名称中命中查询的字符下标，绘制时标出。
+    pub(crate) fn wsl_matched(&self, row: usize) -> Vec<usize> {
+        use crate::app::input::palette::{matched, needle};
+        let needle = needle(self.overlays.picker.input.text());
+        (self.overlays.picker.hits.get(row))
+            .and_then(|&i| crate::system::wsl_distributions().get(i))
+            .map_or_else(Vec::new, |name| matched(&needle, name))
+    }
+
+    /// 打开选中的 WSL 发行版的目录选择框。
+    fn wsl_picker_accept(&mut self) {
+        let hit = self.overlays.picker.hits.get(self.overlays.picker.selected);
+        let Some(distro) = hit
+            .and_then(|&i| crate::system::wsl_distributions().get(i))
+            .cloned()
+        else {
+            return;
+        };
+        self.close_picker();
+        self.pick(Pick::WslFolder(distro));
+    }
+
+    /// 打开列出文件的面板，见 [`Self::open_file_picker`]。
     ///
     /// 文件表由 `picker_refresh` 在需要时建立；通常已在打开目录时由 `index_folder` 预先建好。
     pub(in crate::app) fn open_picker(&mut self) {
         self.open_file_picker(false);
     }
 
-    /// 返回快速打开预填的查询：焦点在编辑区且有选区时取选区的文字，Markdown 预览和只读差异视图
-    /// 中的选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板
-    /// 照旧列出最近打开的文件。
+    /// 返回快速打开预填的查询：焦点在编辑区且有选区时取选区的文字，Markdown 预览和差异视图中的
+    /// 选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板仍然
+    /// 列出最近打开的文件。
     fn picker_seed(&self) -> Option<String> {
         if self.focus != Focus::Editor {
             return None;
@@ -128,9 +209,11 @@ impl App {
         // Markdown 预览只取选区，没有选区时 `search_seed` 返回 `None`。
         let selected = if self.markdown_focused() {
             true
-        } else if let Some(view) = self.readonly_diff() {
-            view.read_selection
-                .is_some_and(|read| read.range.0 != read.range.1)
+        } else if let Some(view) = self.editor.active().and_then(|d| d.diff.as_deref()) {
+            match self.diff_editing_doc(view) {
+                Some(source) => !source.selection.is_empty(),
+                None => (view.read_selection).is_some_and(|read| read.range.0 != read.range.1),
+            }
         } else {
             !self.editor.active()?.selection.is_empty()
         };
@@ -139,12 +222,8 @@ impl App {
 
     /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
     /// 否则列出整个目录的文件。后者在编辑区有选区时用选区文字预填查询（见 [`Self::picker_seed`]）。
+    /// 没有打开目录时也可以打开，输入文件的完整路径打开工作区以外的文件。
     pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
-        if self.editor.root().is_none() {
-            self.flash(winc_i18n::t!("workspace-open-folder-first"));
-            return;
-        }
-
         self.finish_name_input();
         self.overlays.picker.maximized = false;
         self.overlays.picker.places = None;
@@ -153,6 +232,8 @@ impl App {
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = recent;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
+        self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -172,7 +253,7 @@ impl App {
             .set_text(seed.as_deref().unwrap_or_default());
         self.overlays.picker.selected = 0;
         self.overlays.picker.scroll = 0.0;
-        self.focus = Focus::Picker;
+        self.set_focus(Focus::Picker);
         self.picker_refresh();
         self.relayout();
         self.reset_blink();
@@ -205,6 +286,8 @@ impl App {
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
+        self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -233,9 +316,23 @@ impl App {
         {
             self.overlays.form_dialog = Some(dialog);
         }
+        let restored_plugin_input = if let Some(dialog) = self.overlays.parked_plugin_input.take()
+            && self.overlays.plugin_input.is_none()
+        {
+            self.overlays.plugin_input = Some(dialog);
+            true
+        } else {
+            false
+        };
 
         if self.focus == Focus::Picker {
-            self.focus = if form { Focus::Dialog } else { Focus::Editor };
+            self.set_focus(if restored_plugin_input {
+                Focus::PluginInput
+            } else if form {
+                Focus::Dialog
+            } else {
+                Focus::Editor
+            });
         }
         if form {
             self.pointer.drag = crate::app::Drag::None;
@@ -357,9 +454,22 @@ impl App {
         let row = doc.row_at(pos) as f64;
         let y = text.y + (row - doc.scroll_line) as f32 * self.fonts.line_height;
         let (line, col) = doc.text().pos_to_line_col(pos);
-        let cell = doc.col_to_cell(line, col, self.editor.active_tab_width());
-        let x = text.x + self.text_pad() - doc.scroll_x + cell as f32 * self.metrics.cell;
+        let units = doc.x_in_row_units(line, col, self.editor.active_tab_width());
+        let x = self
+            .metrics
+            .text_x(text.x + self.text_pad() - doc.scroll_x)
+            .x(units);
         Some((x, y))
+    }
+
+    /// 返回结果列表的区域、绘制用的滚动量和全部行的高度，供滚动条使用；面板关着时返回 `None`。
+    pub(crate) fn picker_list_extent(&self) -> Option<(Rect, f32, f32)> {
+        if !self.overlays.picker.open {
+            return None;
+        }
+        let list = picker_parts(self, self.picker_rect()).list;
+        let content = self.overlays.picker.hits.len() as f32 * PICKER_ROW;
+        Some((list, self.picker_drawn_scroll(), content))
     }
 
     /// 返回面板布局完成后的位置；动画期间高度取动画终点的高度。
@@ -386,6 +496,8 @@ impl App {
             && !picker.folders
             && !picker.recent_files
             && !picker.languages
+            && !picker.wsl_distros
+            && !picker.snippets
             && picker.python.is_none()
             && !picker.notices
             && picker.vim_list.is_none()
@@ -418,9 +530,19 @@ impl App {
             self.folder_picker_refresh();
             return;
         }
+        if self.overlays.picker.snippets {
+            self.drop_symbols();
+            self.snippet_picker_refresh();
+            return;
+        }
         if self.overlays.picker.languages {
             self.drop_symbols();
             self.language_picker_refresh();
+            return;
+        }
+        if self.overlays.picker.wsl_distros {
+            self.drop_symbols();
+            self.wsl_picker_refresh();
             return;
         }
         if self.overlays.picker.python.is_some() {
@@ -465,15 +587,25 @@ impl App {
         }
         self.end_goto_preview(false);
 
+        // 写的是工作区以外存在的文件（绝对路径或 `~/` 开头）：只列出这一个文件。
+        let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
+        let path = path.to_owned();
+        self.overlays.picker.goto = goto;
+        if let Some(file) = typed_path(&path, home_dir().as_deref())
+            .filter(|file| self.overlays.picker.index.indexed(file).is_none())
+        {
+            let index = self.overlays.picker.index.outside(file);
+            self.overlays.picker.hits = vec![index];
+            self.overlays.picker.query.clear();
+            return;
+        }
         // 没有打开目录（已关闭）时，文件表仍属于旧目录，不能列出。
         if self.editor.root().is_none() {
             self.overlays.picker.hits.clear();
             return;
         }
         self.prepare_index();
-        let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
-        self.overlays.picker.goto = goto;
-        let query = self.file_query(path);
+        let query = self.file_query(&path);
 
         // 最近打开过、文件表中没有的文件（被忽略或已删除）要看磁盘上是否还在，只看这几个；打开的
         // 标签仍然列出。远端的路径按 `may_be_file` 的规则，不阻塞界面。
@@ -604,6 +736,7 @@ impl App {
         if !changed {
             return;
         }
+        self.reveal_filtered();
 
         let files = !self.picker_lists_commands()
             && !self.picker_lists_symbols()
@@ -611,6 +744,8 @@ impl App {
             && !self.picker_lists_locations()
             && !self.overlays.picker.folders
             && !self.overlays.picker.languages
+            && !self.overlays.picker.wsl_distros
+            && !self.overlays.picker.snippets
             && self.overlays.picker.python.is_none()
             && !self.overlays.picker.notices
             && self.overlays.picker.remote.is_none()
@@ -708,8 +843,16 @@ impl App {
             self.folder_picker_accept();
             return;
         }
+        if self.overlays.picker.snippets {
+            self.snippet_picker_accept();
+            return;
+        }
         if self.overlays.picker.languages {
             self.language_picker_accept();
+            return;
+        }
+        if self.overlays.picker.wsl_distros {
+            self.wsl_picker_accept();
             return;
         }
         if self.overlays.picker.python.is_some() {
@@ -758,7 +901,7 @@ impl App {
             (None, Some(goto)) if self.editor.active.is_some() => {
                 self.end_goto_preview(true);
                 self.close_picker();
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
                 self.go_to_target(goto);
             }
             (None, _) => return,
@@ -787,6 +930,7 @@ impl App {
             rescan: false,
             git: false,
             repository: false,
+            git_config: false,
         });
     }
 
@@ -824,6 +968,21 @@ impl App {
         }
     }
 }
+
+/// 返回位置浮窗标题行 `bar` 右端「在底部显示」按钮的位置。
+pub(crate) fn places_dock_button(bar: Rect) -> Rect {
+    let side = crate::theme::BUTTON_SMALL;
+    Rect::new(
+        bar.right() - PLACES_BUTTON_INSET - side,
+        bar.y + (bar.h - side) / 2.0,
+        side,
+        side,
+    )
+}
+
+/// 位置浮窗标题行中按钮离卡片右边的距离（逻辑像素）：等于按钮在标题行中上下的留白，按钮离
+/// 右边与离上下边一样远。
+const PLACES_BUTTON_INSET: f32 = (crate::theme::BAR_HEIGHT - crate::theme::BUTTON_SMALL) / 2.0;
 
 /// 返回快速打开卡片（或位置浮窗）中结果列表可显示区域的高度（逻辑像素）。
 ///
@@ -903,6 +1062,11 @@ pub struct Picker {
     /// 面板是否列出语言（更改文件的语言）；为真时 `Picker::hits` 的含义见
     /// `status::language_picker::LanguageRow::of`。
     pub(crate) languages: bool,
+    /// 面板是否列出 WSL 发行版（「打开 WSL 目录」）；为真时 `Picker::hits` 是
+    /// [`crate::system::wsl_distributions`] 中的下标。
+    pub(crate) wsl_distros: bool,
+    /// 面板是否列出当前文档可用的代码片段。
+    pub(crate) snippets: bool,
     /// 列出 Python 解释器（「选择 Python 解释器」）；为 `None` 时不是这一列表。
     pub(crate) python: Option<crate::app::terminal::python::picker::PythonList>,
     /// 面板是否列出最近的提示；为真时 `Picker::hits` 是 `Notices::history` 中的下标。
@@ -913,7 +1077,8 @@ pub struct Picker {
     pub(crate) vim_list: Option<crate::app::vim::VimList>,
     /// 分支选择器、位置选择器的展开位置。
     pub(crate) anchor: GitAnchor,
-    /// 「与分支比较…」选中的仓库根目录与文件路径，选择分支后用于打开差异。
+    /// 「与分支比较…」选中的仓库根目录与文件路径，选择分支后用于打开差异；两者相同时比较整个
+    /// 分支。
     pub(crate) compare_file: Option<(PathBuf, PathBuf)>,
     /// ⌘P 面板上次排版时的高度，以及当时的窗口大小。
     pub(crate) height: Option<(f32, (f32, f32))>,
@@ -958,6 +1123,8 @@ impl Default for Picker {
             folders: false,
             recent_files: false,
             languages: false,
+            wsl_distros: false,
+            snippets: false,
             python: None,
             notices: false,
             remote: None,

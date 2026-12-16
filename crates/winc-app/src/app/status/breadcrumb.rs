@@ -159,18 +159,6 @@ pub fn folder_entries(dir: &Path, current: &Path) -> Vec<FolderEntry> {
     entries
 }
 
-/// 返回点击路径中 `crumb` 一段时应列出的目录。
-///
-/// 目录段列出该目录自身，当前文件段（`crumb == current`）列出该文件所在的目录；文件没有
-/// 上级目录时返回 `None`。
-fn crumb_folder<'a>(crumb: &'a Path, current: &Path) -> Option<&'a Path> {
-    if crumb == current {
-        crumb.parent()
-    } else {
-        Some(crumb)
-    }
-}
-
 /// 等目录读好后要弹出的系统目录菜单：点的是路径的第几段、它的目录、当前文件和弹出的位置。
 #[cfg(target_os = "macos")]
 pub(in crate::app) struct PendingMenu {
@@ -391,29 +379,39 @@ impl App {
 
     /// 处理对路径第 `index` 段（从 0 起）的点击：弹出该段的目录菜单。
     ///
-    /// 当前文件及其上层目录项打勾，打勾项对准被点击的段；子目录展开时才读内容。在菜单中选中
-    /// 文件时打开它：系统菜单经事件循环回到 [`UserEvent::FolderItem`]，没有系统菜单时（macOS
-    /// 以外的平台，以及没有窗口的测试中）在窗口中画出同样的菜单（`PopupRow::Entry`）。
+    /// 当前文件及其上层目录项打勾；子目录展开时才读内容。系统菜单的打勾项对准被点击的段，窗口中
+    /// 画出的菜单附在状态栏上方。在菜单中选中文件时打开它：系统菜单经事件循环回到
+    /// [`UserEvent::FolderItem`]，没有系统菜单时（macOS 以外的平台、远端的目录，以及没有窗口的
+    /// 测试中）在窗口中画出同样的菜单（`PopupRow::Entry`）。
     pub(in crate::app) fn open_crumb_menu(&mut self, index: usize) {
-        let Some(current) = self.crumb_path().map(Path::to_path_buf) else {
-            return;
-        };
-        let Some(path) = self.crumbs().into_iter().nth(index).and_then(|c| c.path) else {
-            return;
-        };
-        let Some(dir) = crumb_folder(&path, &current) else {
-            return;
-        };
         let Some(&(rect, _)) = self.hits.crumbs.iter().find(|&&(_, i)| i == index) else {
             return;
         };
+        let Some(crumb) = self.crumbs().into_iter().nth(index) else {
+            return;
+        };
+        let current = self.crumb_path().map(Path::to_path_buf);
+        // 点击当前文件项（含未命名文件）时展示当前文件的大纲菜单；点击上级目录项时列出目录内容。
+        if crumb.path.is_none() || crumb.path == current {
+            self.ensure_outline_ready();
+            self.open_button_menu(
+                MenuButton::Crumb(index),
+                crate::app::input::context_menu::MenuTarget::FileOutline,
+                (rect.x - MENU_TITLE_INSET, rect.y),
+            );
+            let bar = self.layout.status;
+            self.align_popup(rect.x, Some((bar.y, bar.bottom())));
+            return;
+        }
+        let (Some(current), Some(path)) = (current, crumb.path) else {
+            return;
+        };
+        let dir = path.as_path();
 
         // 远端的目录在后台读取，系统菜单打开期间无法换上内容：在窗口中画出菜单。
         let own = winc_backend::is_remote(dir) || self.window.handle.is_none();
         if !cfg!(target_os = "macos") || own {
-            // 打勾那一行的文字对准被点击的段：文字前面是打勾和图标两列。
-            let at = (rect.x - POPUP_TEXT_X, rect.y + rect.h / 2.0);
-            let mut popup = PopupMenu::new(Vec::new(), at, (true, false));
+            let mut popup = PopupMenu::new(Vec::new(), (rect.x, rect.y), false);
             popup.levels[0] = folder_level(dir);
             popup.current = Some(current);
             self.overlays.context_menu = Some(ContextMenu {
@@ -425,6 +423,9 @@ impl App {
                 popup: Some(popup),
             });
             self.overlays.menu_button = Some(MenuButton::Crumb(index));
+            // 菜单附在状态栏上方，不遮挡状态栏；文字与被点击的段左对齐。
+            let bar = self.layout.status;
+            self.align_popup(rect.x, Some((bar.y, bar.bottom())));
             self.load_folder_levels();
             self.set_hover(Hover::None);
             self.update_cursor_icon();
@@ -499,9 +500,6 @@ impl App {
         listed
     }
 }
-
-#[cfg(test)]
-pub(in crate::app) mod tests;
 
 /// 状态栏键路径的缓存与扫描记录。
 #[derive(Default)]

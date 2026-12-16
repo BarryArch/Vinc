@@ -67,7 +67,7 @@ impl App {
     /// 把目录 `path` 加为附加的目录；不能添加时说明原因。
     ///
     /// 单独打开着一组中的打开的目录时，先恢复这一组，再加入新的目录。
-    pub(in crate::app) fn add_folder(&mut self, path: &Path) {
+    pub(crate) fn add_folder(&mut self, path: &Path) {
         if self.disk.solo {
             self.attach_group();
         }
@@ -195,11 +195,13 @@ impl App {
         links.map(|row| row.path.clone()).collect()
     }
 
-    /// 附加目录或项目名称变化后：重新监视，写回项目文件，记录现场和最近列表，更新窗口标题并重新
-    /// 布局。
+    /// 附加目录或项目名称变化后：重新监视，写回项目文件，记录现场和最近列表，重新读取运行配置，
+    /// 更新窗口标题并重新布局。
     pub(in crate::app) fn folders_changed(&mut self) {
+        self.prune_config_problems();
         self.refresh_exclude();
         self.watch_extra_folders();
+        self.reload_run_configs();
         self.write_back_project();
         self.remember_workspace();
         self.git_discover();

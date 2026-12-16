@@ -38,7 +38,7 @@ foreach ($kind in @('nsis', 'msi')) {
         Set-Content -LiteralPath (Join-Path $menu 'vinc.lnk') -Value ''
         $listing = "$classes\.json\OpenWithProgids"
         if (-not (Test-Path -LiteralPath $listing)) { New-Item -Force -Path $listing | Out-Null }
-        New-ItemProperty -Force -LiteralPath $listing -Name 'vinc.JSON' -Value '' | Out-Null
+        New-ItemProperty -Force -LiteralPath $listing -Name 'winc.JSON' -Value '' | Out-Null
         # An earlier version also added the context menu to each type; installing must remove it.
         New-Item -Force -Path "$classes\SystemFileAssociations\.json\shell\vinc\command" | Out-Null
     }
@@ -49,31 +49,36 @@ foreach ($kind in @('nsis', 'msi')) {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$setup`" /qn /norestart INSTALLFOLDER=`"$directory`"" -Wait -PassThru
         }
         if ($process.ExitCode -notin @(0, 1641, 3010)) { throw "$kind installation failed: $($process.ExitCode)" }
-        foreach ($file in @('vinc.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe', 'winc-installation', 'winc-watch', 'winc-server-Linux-x86_64', 'winc-server-Linux-aarch64', 'winc-server-Darwin-arm64', 'winc-server-Darwin-x86_64', 'winc-server-Windows-x86_64', 'winc-server-Windows-aarch64', 'bin/vinc', 'bin/vinc.cmd')) {
+        foreach ($file in @('vinc.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe', 'winc-installation', 'winc-watch', 'bin/vinc', 'bin/vinc.cmd')) {
             if (-not (Test-Path "$directory/$file")) { throw "${kind}: missing $file" }
         }
+        # The remote servers are downloaded when a host needs one, not installed.
+        if (Test-Path "$directory/winc-server-*") { throw "${kind}: remote servers are installed" }
         if ((Get-Content "$directory/bin/vinc" -Raw) -match "`r") { throw "${kind}: bin/vinc has CRLF line endings" }
         if ((Get-CommandPath $kind) -notcontains "$directory\bin") { throw "${kind}: bin is not on the Path" }
         if ((Get-Content "$directory/winc-installation" -Raw).Trim() -ne $kind) { throw 'incorrect installation marker' }
         # Each type's ProgID shows the document icon of its group.
         foreach ($pair in @(@('JSON', 'json'), @('MD', 'markdown'), @('RS', 'rust'), @('SQL', 'code'), @('TEX', 'markup'), @('PDF', 'text'), @('WINC-PROJECT', 'project'))) {
-            $icon = (Get-ItemProperty -LiteralPath "$classes\vinc.$($pair[0])\DefaultIcon").'(default)'
+            $icon = (Get-ItemProperty -LiteralPath "$classes\winc.$($pair[0])\DefaultIcon").'(default)'
             if ($icon -ne "$directory\icons\$($pair[1]).ico") { throw "${kind}: wrong icon for $($pair[0]): $icon" }
             if (-not (Test-Path -LiteralPath $icon)) { throw "${kind}: missing $icon" }
         }
         # .winc-project is Vinc's own type and opens with it by default.
         $project = (Get-ItemProperty -LiteralPath "$classes\.winc-project").'(default)'
-        if ($project -ne 'vinc.WINC-PROJECT') { throw "${kind}: .winc-project does not open with winc: $project" }
-        $command = (Get-ItemProperty -LiteralPath "$classes\vinc.JSON\shell\open\command").'(default)'
+        if ($project -ne 'winc.WINC-PROJECT') { throw "${kind}: .winc-project does not open with winc: $project" }
+        $command = (Get-ItemProperty -LiteralPath "$classes\winc.JSON\shell\open\command").'(default)'
         if ($command -ne "`"$directory\vinc.exe`" `"%1`"") { throw "${kind}: wrong open command: $command" }
         if ($null -eq (Get-ItemProperty -LiteralPath "$classes\Applications\vinc.exe\SupportedTypes").'.json') { throw "${kind}: json is not a supported type" }
         if ((Get-ItemProperty -LiteralPath "$classes\Applications\vinc.exe").FriendlyAppName -cne 'Vinc') { throw "${kind}: the application is not named Vinc" }
+        # Files chosen to open with vinc.exe show the plain document icon, not the program icon.
+        $icon = (Get-ItemProperty -LiteralPath "$classes\Applications\vinc.exe\DefaultIcon").'(default)'
+        if ($icon -ne "$directory\icons\file.ico") { throw "${kind}: wrong icon for files opened with winc: $icon" }
         # A new installation does not add the Explorer context menu, and no version adds it per type.
         if (Test-Path -LiteralPath "$classes\SystemFileAssociations\.json\shell\vinc") { throw "${kind}: the context menu is still added per type" }
         if (Test-Path -LiteralPath "$classes\*\shell\vinc") { throw "${kind}: the context menu is added by default" }
         # The winc: URL scheme hands the whole link to vinc.exe.
-        if ($null -eq (Get-ItemProperty -LiteralPath "$classes\vinc").'URL Protocol') { throw "${kind}: winc is not a URL scheme" }
-        $command = (Get-ItemProperty -LiteralPath "$classes\vinc\shell\open\command").'(default)'
+        if ($null -eq (Get-ItemProperty -LiteralPath "$classes\winc").'URL Protocol') { throw "${kind}: winc is not a URL scheme" }
+        $command = (Get-ItemProperty -LiteralPath "$classes\winc\shell\open\command").'(default)'
         if ($command -ne "`"$directory\vinc.exe`" `"%1`"") { throw "${kind}: wrong URL scheme command: $command" }
         $exe = (Get-ItemProperty -LiteralPath $appPath).'(default)'
         if ($exe -ne "$directory\vinc.exe") { throw "${kind}: wrong App Paths target: $exe" }
@@ -81,17 +86,17 @@ foreach ($kind in @('nsis', 'msi')) {
         $link = Get-ChildItem -LiteralPath $menu -Filter 'vinc.lnk'
         if (@($link).Count -ne 1 -or $link.Name -cne 'Vinc.lnk') { throw "${kind}: the Start menu shortcut is not named Vinc" }
         if ($kind -eq 'msi' -and (Get-Item -LiteralPath $menu).Name -cne 'Vinc') { throw 'msi: the Start menu folder is not named Vinc' }
-        if ($kind -eq 'nsis' -and (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\vinc').DisplayName -cne 'Vinc') { throw 'nsis: the installed app is not listed as Vinc' }
+        if ($kind -eq 'nsis' -and (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\winc').DisplayName -cne 'Vinc') { throw 'nsis: the installed app is not listed as Vinc' }
         # A new installation lists winc under the types it opens. For types Windows runs on
         # double-click (BAT, CMD) a listed handler would replace running the script with a question,
         # so those are never listed or registered.
-        $listed = { param($type) $null -ne (Get-ItemProperty -LiteralPath "$classes\.$type\OpenWithProgids" -ErrorAction SilentlyContinue)."vinc.$type" }
+        $listed = { param($type) $null -ne (Get-ItemProperty -LiteralPath "$classes\.$type\OpenWithProgids" -ErrorAction SilentlyContinue)."winc.$type" }
         foreach ($type in @('json', 'txt')) {
             if (-not (& $listed $type)) { throw "${kind}: winc is not listed under .$type" }
         }
         foreach ($type in @('bat', 'cmd')) {
             if (& $listed $type) { throw "${kind}: winc is listed under .$type" }
-            if (Test-Path -LiteralPath "$classes\vinc.$type") { throw "${kind}: $type must not be registered" }
+            if (Test-Path -LiteralPath "$classes\winc.$type") { throw "${kind}: $type must not be registered" }
         }
         $inMenu = { Test-Path -LiteralPath "$classes\*\shell\vinc" }
         if ($kind -eq 'nsis') {
@@ -113,6 +118,38 @@ foreach ($kind in @('nsis', 'msi')) {
             $process = Start-Process -FilePath $setup -ArgumentList "/S /D=$directory" -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "nsis installation over an earlier version failed: $($process.ExitCode)" }
             if ((& $listed 'json') -or -not (& $inMenu)) { throw 'nsis: an earlier installation did not keep its context menu and listing' }
+            # A running Vinc keeps vinc.exe and winc-pty.exe open; here only the terminal helper runs,
+            # until its input closes. The installer then replaces neither and fails, and it waits for
+            # a helper that exits within a few seconds, as after Vinc quits.
+            $marked = @{}
+            foreach ($file in @('vinc.exe', 'winc-pty.exe')) {
+                [IO.File]::AppendAllText("$directory/$file", "`0")
+                $marked[$file] = (Get-FileHash "$directory/$file").Hash
+            }
+            $start = New-Object Diagnostics.ProcessStartInfo "$directory\winc-pty.exe"
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $helper = [Diagnostics.Process]::Start($start)
+            # Bounded: a silent installation that asked to close Vinc would wait for an answer.
+            $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
+            if (-not $process.WaitForExit(60000)) {
+                $process.Kill()
+                $helper.StandardInput.Close()
+                throw 'nsis: the installation over a running terminal helper did not end'
+            }
+            if ($process.ExitCode -eq 0) { throw 'nsis: installed over a running terminal helper' }
+            foreach ($file in @('vinc.exe', 'winc-pty.exe')) {
+                if ((Get-FileHash "$directory/$file").Hash -ne $marked[$file]) { throw "nsis: changed $file while Vinc was running" }
+            }
+            $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
+            Start-Sleep -Seconds 2
+            $helper.StandardInput.Close()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "nsis installation after the terminal helper exited failed: $($process.ExitCode)" }
+            foreach ($file in @('vinc.exe', 'winc-pty.exe')) {
+                if ((Get-FileHash "$directory/$file").Hash -ne (Get-FileHash "$root/target/$Target/release/$file").Hash) { throw "nsis: $file was not replaced after Vinc quit" }
+            }
         } else {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$setup`" /qn /norestart ADDLOCAL=ContextMenu INSTALLFOLDER=`"$directory`"" -Wait -PassThru
             if ($process.ExitCode -notin @(0, 1641, 3010)) { throw "msi: adding the context menu failed: $($process.ExitCode)" }
@@ -172,15 +209,15 @@ foreach ($kind in @('nsis', 'msi')) {
         if (Test-Path "$directory/$file") { throw "${kind}: uninstall left $file behind" }
     }
     if ((Get-CommandPath $kind) -contains "$directory\bin") { throw "${kind}: uninstall left bin on the Path" }
-    if (Test-Path -LiteralPath "$classes\vinc.JSON") { throw "${kind}: uninstall left the file type behind" }
+    if (Test-Path -LiteralPath "$classes\winc.JSON") { throw "${kind}: uninstall left the file type behind" }
     if (Test-Path "$directory/icons") { throw "${kind}: uninstall left the icons behind" }
     if (Test-Path -LiteralPath "$classes\Applications\vinc.exe") { throw "${kind}: uninstall left the application behind" }
     foreach ($key in @('*', 'SystemFileAssociations\.json', 'Directory', 'Directory\Background')) {
         if (Test-Path -LiteralPath "$classes\$key\shell\vinc") { throw "${kind}: uninstall left the context menu under $key" }
     }
-    if (Test-Path -LiteralPath "$classes\vinc") { throw "${kind}: uninstall left the URL scheme behind" }
+    if (Test-Path -LiteralPath "$classes\winc") { throw "${kind}: uninstall left the URL scheme behind" }
     if (Test-Path -LiteralPath $appPath) { throw "${kind}: uninstall left the App Paths entry behind" }
     if (Test-Path -LiteralPath (Join-Path $menu 'Vinc.lnk')) { throw "${kind}: uninstall left the Start menu shortcut behind" }
 }
 Expand-Archive "$bundle/portable/Vinc-$version-$platform-portable.zip" "$work/portable" -Force
-if ((Test-Path "$work/portable/winc-installation") -or -not (Test-Path "$work/portable/winc-pty.exe") -or -not (Test-Path "$work/portable/conpty.dll") -or -not (Test-Path "$work/portable/OpenConsole.exe") -or -not (Test-Path "$work/portable/bin/vinc") -or -not (Test-Path "$work/portable/winc-watch") -or -not (Test-Path "$work/portable/winc-server-Linux-x86_64") -or -not (Test-Path "$work/portable/winc-server-Linux-aarch64") -or -not (Test-Path "$work/portable/winc-server-Darwin-arm64") -or -not (Test-Path "$work/portable/winc-server-Darwin-x86_64") -or -not (Test-Path "$work/portable/winc-server-Windows-x86_64") -or -not (Test-Path "$work/portable/winc-server-Windows-aarch64") -or -not (Test-Path "$work/portable/data/README.txt")) { throw 'invalid portable layout' }
+if ((Test-Path "$work/portable/winc-installation") -or -not (Test-Path "$work/portable/winc-pty.exe") -or -not (Test-Path "$work/portable/conpty.dll") -or -not (Test-Path "$work/portable/OpenConsole.exe") -or -not (Test-Path "$work/portable/bin/vinc") -or -not (Test-Path "$work/portable/winc-watch") -or (Test-Path "$work/portable/winc-server-*") -or -not (Test-Path "$work/portable/data/README.txt")) { throw 'invalid portable layout' }

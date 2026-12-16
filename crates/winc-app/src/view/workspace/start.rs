@@ -1,6 +1,6 @@
-//! 开始页：没有打开目录时，编辑区内居中的显示应用图标和名称、横排的开始操作，以及最近文件和
-//! 最近目录；编辑区足够宽时两类最近记录并排。首次设置尚未完成时只显示「首次设置」：语言、外观、
-//! 主题和可选模块，点击后立即生效，点击「完成」后换回开始页。
+//! 开始页：没有打开目录时，编辑区内显示的应用名称、开始操作和最近目录。首次设置尚未完成时
+//! 只显示「首次设置」：语言、外观、主题和可选模块，点击后立即生效，点击「完成」后换回开始操作
+//! 和最近目录。
 
 use std::sync::Arc;
 
@@ -8,34 +8,10 @@ use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::*;
-use crate::app::{Parent, StartAction};
+use crate::app::{Recent, StartAction};
 
-/// 单栏时内容列的宽度（逻辑像素）。
-const WIDTH: f32 = 440.0;
-/// 两栏时内容列的最大宽度（逻辑像素）。
-const WIDE_WIDTH: f32 = 840.0;
-/// 编辑区宽度达到此值时，最近文件和最近目录并排显示（逻辑像素）。
-const WIDE_MIN: f32 = 800.0;
-/// 两栏之间的间距（逻辑像素）。
-const COLUMN_GAP: f32 = 48.0;
-/// 应用图标的边长（逻辑像素）。
-const LOGO: f32 = 64.0;
-/// 图标下方应用名所在行的高度（逻辑像素）。
-const TITLE: f32 = 24.0;
-/// 应用名单独一行的高度（逻辑像素）。
-const NAME_H: f32 = 24.0;
-/// 操作按钮的高度（逻辑像素）。
-const ACTION_H: f32 = 40.0;
-/// 操作按钮之间的间距（逻辑像素）。
-const ACTION_GAP: f32 = 12.0;
-/// 操作按钮中图标占用的宽度（逻辑像素），包括图标和文字之间的间隔。
-const ACTION_ICON: f32 = 38.0;
-/// 操作按钮文字右侧的留白（逻辑像素）。
-const ACTION_PAD: f32 = 14.0;
-/// 标题、操作和最近列表之间的大块空隙（逻辑像素）。
-const BLOCK_GAP: f32 = 28.0;
-/// 上下两段最近列表之间的空隙（逻辑像素）。
-const RECENT_GAP: f32 = 20.0;
+/// 内容列的宽度（逻辑像素）。
+const WIDTH: f32 = 420.0;
 /// 一行的高度（逻辑像素）。
 const ROW: f32 = 32.0;
 /// 小标题的高度（逻辑像素）。
@@ -43,7 +19,7 @@ const SECTION_TITLE: f32 = 28.0;
 /// 两段之间的空隙（逻辑像素）。
 const GAP: f32 = 20.0;
 /// 「首次设置」的行数：外观、主题、语言和四个模块。
-const SETUP_ROWS: f32 = 7.0;
+const SETUP_ROWS: f32 = 8.0;
 /// 「首次设置」中一行的高度（逻辑像素）：比开始操作的行高，容纳分段控件。
 const SETUP_ROW: f32 = 38.0;
 /// 分段控件的高度（逻辑像素），与设置中「模式」的分段控件相同。
@@ -60,29 +36,48 @@ const SPLASH_LOGO: f32 = 96.0;
 const OUTRO_RISE: f32 = 10.0;
 /// 启动动画中内容淡入时自下而上移动的距离（逻辑像素）。
 const SETUP_RISE: f32 = 8.0;
-/// 单栏时每段最近列表最多显示的行数。
-const MAX_SHOWN: usize = 10;
-/// 两栏时每段最近列表最多显示的行数。
-const WIDE_MAX_SHOWN: usize = 20;
+/// 最近列表最多显示的行数。
+const MAX_SHOWN: usize = 8;
 
-/// 返回开始页上方横排的操作按钮，包括已开启的 Git 模块所提供的克隆入口。
-fn actions(app: &App) -> Vec<(StartAction, Action)> {
-    let mut actions = vec![
+/// 「开始」一段的操作：操作、用于显示快捷键的键位表动作；行上的文字见 [`action_label`]。
+///
+/// 只有 macOS 的选择器能同时选文件和目录，其他平台上打开文件和打开目录是两项。
+const ACTIONS: &[(StartAction, Action)] = if cfg!(target_os = "macos") {
+    &[
+        (StartAction::Settings, Action::Settings),
+        (StartAction::NewFile, Action::NewFile),
+        (StartAction::Open, Action::OpenFile),
+    ]
+} else {
+    &[
+        (StartAction::Settings, Action::Settings),
+        (StartAction::NewFile, Action::NewFile),
         (StartAction::Open, Action::OpenFile),
         (StartAction::OpenFolder, Action::OpenFolder),
-    ];
+    ]
+};
+
+/// 返回「开始」一段要显示的操作，包括已开启的可选模块所提供的入口。
+fn actions(app: &App) -> Vec<(StartAction, Action)> {
+    let mut actions = ACTIONS.to_vec();
     if app.git_enabled() {
         actions.push((StartAction::CloneRepository, Action::GitClone));
+    }
+    if app.remote_enabled() {
+        actions.push((StartAction::Remote, Action::RemoteConnect));
     }
     actions
 }
 
-/// 返回操作 `action` 在按钮上的文字。
+/// 返回「开始」一段中操作 `action` 所在行上的文字。
 fn action_label(action: StartAction) -> &'static str {
     match action {
         StartAction::Settings => t!("workspace-start-settings"),
+        StartAction::NewFile => t!("workspace-start-new-file"),
         StartAction::OpenFolder => t!("workspace-start-open-folder"),
         StartAction::CloneRepository => t!("workspace-start-clone"),
+        StartAction::Remote => t!("workspace-start-remote"),
+        _ if cfg!(target_os = "macos") => t!("workspace-start-open"),
         _ => t!("workspace-start-open-file"),
     }
 }
@@ -121,174 +116,72 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     frame.with_opacity(entering, |frame| draw_start(app, frame, rise));
 }
 
-/// 绘制开始页：居中的应用图标和名称、横排的操作按钮，以及最近文件和最近目录。编辑区足够宽
-/// 时两类最近记录并排，否则上下排列。整体下移 `rise`（逻辑像素）。
+/// 绘制开始操作和最近目录，整体下移 `rise`（逻辑像素），并登记各行的点击区域。
 fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
+    let p = &*app.palette;
     let editor = app.layout.editor;
-    if editor.w <= 0.0 || editor.h <= 0.0 {
-        return;
-    }
-    let palette = Arc::clone(&app.palette);
-    let p = &*palette;
 
-    let wide = editor.w >= WIDE_MIN;
-    let w = if wide {
-        WIDE_WIDTH.min(editor.w - 48.0)
+    // 先计算总高度，使整块内容在编辑区内垂直居中，并整体上移 24 逻辑像素
+    // （上边距至少 16 逻辑像素）。
+    // 标题块的高度（逻辑像素）：应用名 34、版本号 20，再留 2 的间隔。
+    let title_h = 56.0;
+    let actions = actions(app);
+    let actions_h = SECTION_TITLE + actions.len() as f32 * ROW;
+    let available = (editor.h - 16.0 - title_h - GAP - actions_h - GAP - SECTION_TITLE) / ROW;
+    let fits = available as usize;
+    let mut limit = fits.min(MAX_SHOWN);
+    // 列不全时末尾加一行「更多…」，打开「打开最近的项目」面板查找其余各项；它占用一行时少列
+    // 一项最近记录。
+    let more = limit > 0 && app.state.recent.len() + app.state.recent_files.len() > limit;
+    if more && limit == fits {
+        limit -= 1;
+    }
+    let rows = recent_rows(&app.state, limit);
+    let recent = rows.len() + usize::from(more);
+    let recent_h = if recent > 0 {
+        GAP + SECTION_TITLE + recent as f32 * ROW
     } else {
-        WIDTH.min(editor.w - 48.0)
-    }
-    .max(0.0);
-    if w < 120.0 {
-        return;
-    }
+        0.0
+    };
+    let total = title_h + GAP + actions_h + recent_h;
+    let w = WIDTH.min(editor.w - 48.0).max(0.0);
     let x = (editor.x + (editor.w - w) / 2.0).round();
+    let mut y = (editor.y + ((editor.h - total) / 2.0 - 24.0).max(16.0) + rise).round();
 
-    // 右上角的设置按钮。
-    let gear = Rect::new(editor.right() - 40.0, editor.y + 14.0, 32.0, 32.0);
-    let hovered = app.pointer.hover == Hover::Start(StartAction::Settings);
-    if hovered {
-        frame.rounded(gear, RADIUS_ROW, p.hover);
-    }
-    icons::gear(frame, center(gear), p.text_muted, editor);
-    app.hits.start.push((gear, StartAction::Settings));
+    let title = Rect::new(x + 10.0, y, w, 34.0);
+    crate::view::label(
+        frame,
+        app,
+        app.fonts.ui + 13.0,
+        (title.x, title),
+        crate::layout::PRODUCT_NAME,
+        p.text,
+        editor,
+    );
+    let version = Rect::new(title.x, title.bottom(), w, 20.0);
+    let text = t!("workspace-start-version", version = winc_version::VERSION);
+    ui_text_small(frame, app, version.x, version, &text, p.text_dim, editor);
+    y += title_h + GAP;
 
-    let folders = recent_folder_order(&app.state);
-    let files = recent_file_order(&app.state);
-    let has_folders = !folders.is_empty();
-    let has_files = !files.is_empty();
-    let sections = has_folders as usize + has_files as usize;
-
-    // 编辑区太矮时不画图标，给操作和列表留出空间。标题块之后先扣除操作按钮占的高度，
-    // 剩下的才是最近列表可以使用的空间。
-    let logo_h = if editor.h >= 380.0 { LOGO } else { 0.0 };
-    let logo_gap = if logo_h > 0.0 { 10.0 } else { 0.0 };
-    let header_h = logo_h + logo_gap + TITLE + BLOCK_GAP + ACTION_H + BLOCK_GAP;
-    let avail = (editor.h - header_h - 32.0).max(0.0);
-
-    let (file_shown, folder_shown, recents_h) = if sections == 0 {
-        (0, 0, 0.0)
-    } else if wide {
-        let cap = ((avail - SECTION_TITLE) / ROW).floor().max(0.0) as usize;
-        let cap = cap.min(WIDE_MAX_SHOWN);
-        let files_shown = if has_files { files.len().min(cap) } else { 0 };
-        let folders_shown = if has_folders {
-            folders.len().min(cap)
-        } else {
-            0
-        };
-        if files_shown == 0 && folders_shown == 0 {
-            (0, 0, 0.0)
-        } else {
-            let rows = files_shown.max(folders_shown);
-            (
-                files_shown,
-                folders_shown,
-                SECTION_TITLE + rows as f32 * ROW,
-            )
+    y = section_title(app, frame, t!("workspace-start-section-start"), x, y, w);
+    for (action, key) in actions {
+        let label = action_label(action);
+        let row = Rect::new(x, y, w, ROW);
+        draw_row_bg(app, frame, row, action);
+        action_icon(app, frame, action, row);
+        ui_text(frame, app, row.x + 36.0, row, label, p.text, editor);
+        if let Some(key) = keymap::shortcut(key) {
+            draw_keycap(app, frame, row.inset(6.0, 0.0), &key, editor);
         }
-    } else {
-        let titles = sections as f32 * SECTION_TITLE;
-        let gaps = sections.saturating_sub(1) as f32 * RECENT_GAP;
-        let rows = ((avail - titles - gaps) / ROW).floor().max(0.0) as usize;
-        if rows == 0 {
-            (0, 0, 0.0)
-        } else {
-            let (files_shown, folders_shown) = split_rows(
-                rows,
-                files.len().min(MAX_SHOWN),
-                folders.len().min(MAX_SHOWN),
-            );
-            if files_shown == 0 && folders_shown == 0 {
-                (0, 0, 0.0)
-            } else {
-                // 只有实际画出的段才占标题和段间空隙。
-                let drawn = (files_shown > 0) as usize + (folders_shown > 0) as usize;
-                let height = drawn as f32 * SECTION_TITLE
-                    + drawn.saturating_sub(1) as f32 * RECENT_GAP
-                    + (files_shown + folders_shown) as f32 * ROW;
-                (files_shown, folders_shown, height)
-            }
-        }
-    };
-
-    let total = header_h + recents_h;
-    let mut y = (editor.y + ((editor.h - total) / 2.0).max(16.0) + rise).round();
-
-    if logo_h > 0.0 {
-        let size = (LOGO * frame.scale()).round() as u32;
-        let at = ((editor.x + (editor.w - LOGO) / 2.0).round(), y);
-        let pixels = app.product_logo(size);
-        frame.pixels(at, size, size, pixels, editor);
-        y += logo_h + logo_gap;
+        app.hits.start.push((row, action));
+        y += ROW;
     }
 
-    // 图标下方一行蓝色的应用名，字号比正文小。
-    let name_size = app.fonts.ui_small;
-    let name = "Wang's Own Editor";
-    let name_w = frame.measure(Font::ui(name_size), name);
-    let row = Rect::new(x, y, w, NAME_H);
-    let at = ((editor.x + (editor.w - name_w) / 2.0).round(), row);
-    let blue = if p.dark {
-        Color::hex(0x3794ff)
-    } else {
-        Color::hex(0x007acc)
-    };
-    crate::view::label(frame, app, name_size, at, name, blue, editor);
-    y += NAME_H + BLOCK_GAP;
-
-    let buttons = actions(app);
-    let labels: Vec<&str> = (buttons.iter())
-        .map(|&(action, _)| action_label(action))
-        .collect();
-    let natural: Vec<f32> = (labels.iter())
-        .map(|label| {
-            (frame.measure(Font::ui(app.fonts.ui), label) + ACTION_ICON + ACTION_PAD)
-                .round()
-                .max(96.0)
-        })
-        .collect();
-    let gaps = ACTION_GAP * natural.len().saturating_sub(1) as f32;
-    let natural_total = natural.iter().sum::<f32>() + gaps;
-    // 窗口很窄、按钮放不下时等分宽度，文字随之截短。
-    let widths: Vec<f32> = if natural_total > w {
-        let each = ((w - gaps) / natural.len() as f32).max(0.0).floor();
-        vec![each; natural.len()]
-    } else {
-        natural
-    };
-    let total_w = widths.iter().sum::<f32>() + gaps;
-    let mut bx = (editor.x + (editor.w - total_w) / 2.0).round();
-    for (&(action, _), (label, width)) in buttons.iter().zip(labels.into_iter().zip(widths)) {
-        let button = Rect::new(bx, y, width, ACTION_H);
-        let hovered = app.pointer.hover == Hover::Start(action);
-        let fill = if hovered {
-            p.selected_inactive
-        } else {
-            p.hover
-        };
-        frame.rounded(button, RADIUS_ROW, fill);
-        let icon_row = Rect::new(button.x + 2.0, button.y, button.w, button.h);
-        action_icon(app, frame, action, icon_row);
-        let room = (width - ACTION_ICON - ACTION_PAD).max(0.0);
-        let label = truncate_end(frame, label, app.fonts.ui, room);
-        ui_text(
-            frame,
-            app,
-            button.x + ACTION_ICON,
-            button,
-            &label,
-            p.text,
-            editor,
-        );
-        app.hits.start.push((button, action));
-        bx = button.right() + ACTION_GAP;
-    }
-    y += ACTION_H + BLOCK_GAP;
-
-    if recents_h == 0.0 {
+    if recent == 0 {
         return;
     }
 
+    y += GAP;
     let clear = t!("workspace-recent-clear");
     let clear_w = frame.measure(Font::ui(app.fonts.ui_small), clear) + 16.0;
     let control = Rect::new(x + w - clear_w - 4.0, y, clear_w, SECTION_TITLE);
@@ -305,206 +198,145 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         editor,
     );
     app.hits.start.push((control, action));
+    y = section_title(app, frame, t!("workspace-start-section-recent"), x, y, w);
 
     let parents = app.recent_folder_parents();
     let file_parents = app.recent_file_parents();
-    let files_title = t!("workspace-start-section-recent-files");
-    let folders_title = t!("workspace-start-section-recent-folders");
-
-    if wide {
-        let both = has_files && has_folders;
-        let column_w = if both {
-            ((w - COLUMN_GAP) / 2.0).round()
-        } else {
-            w
-        };
-        let files_x = x;
-        let folders_x = if both { x + column_w + COLUMN_GAP } else { x };
-        if has_files && file_shown > 0 {
-            section_title(app, frame, files_title, files_x, y, column_w);
-        }
-        if has_folders && folder_shown > 0 {
-            section_title(app, frame, folders_title, folders_x, y, column_w);
-        }
-        let rows_y = y + SECTION_TITLE;
-        for (i, &index) in files.iter().take(file_shown).enumerate() {
-            let row = Rect::new(files_x, rows_y + i as f32 * ROW, column_w, ROW);
-            draw_recent_row(
-                app,
-                frame,
-                row,
-                RecentKind::File,
-                index,
-                &file_parents[index],
-            );
-        }
-        for (i, &index) in folders.iter().take(folder_shown).enumerate() {
-            let row = Rect::new(folders_x, rows_y + i as f32 * ROW, column_w, ROW);
-            draw_recent_row(app, frame, row, RecentKind::Folder, index, &parents[index]);
-        }
-    } else {
-        let mut yy = y;
-        if has_files && file_shown > 0 {
-            section_title(app, frame, files_title, x, yy, w);
-            yy += SECTION_TITLE;
-            for &index in files.iter().take(file_shown) {
-                let row = Rect::new(x, yy, w, ROW);
-                draw_recent_row(
-                    app,
-                    frame,
-                    row,
-                    RecentKind::File,
-                    index,
-                    &file_parents[index],
-                );
-                yy += ROW;
-            }
-        }
-        if has_folders && folder_shown > 0 {
-            if has_files && file_shown > 0 {
-                yy += RECENT_GAP;
-            }
-            section_title(app, frame, folders_title, x, yy, w);
-            yy += SECTION_TITLE;
-            for &index in folders.iter().take(folder_shown) {
-                let row = Rect::new(x, yy, w, ROW);
-                draw_recent_row(app, frame, row, RecentKind::Folder, index, &parents[index]);
-                yy += ROW;
-            }
-        }
-    }
-}
-
-/// 最近列表的一项属于哪一段。
-#[derive(Clone, Copy)]
-enum RecentKind {
-    Folder,
-    File,
-}
-
-/// 按最近打开时间的先后返回最近目录的下标。
-fn recent_folder_order(state: &winc_config::State) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..state.recent.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(state.recent_opened(&state.recent[i], true)));
-    order
-}
-
-/// 按最近打开时间的先后返回最近文件的下标。
-fn recent_file_order(state: &winc_config::State) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..state.recent_files.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(state.recent_opened(&state.recent_files[i], false)));
-    order
-}
-
-/// 把单栏时最近列表可显示的总行数 `total` 分给文件和目录两段：先各分一半，较短的列表用
-/// 不完的行数再给另一段。
-fn split_rows(total: usize, files: usize, folders: usize) -> (usize, usize) {
-    if files + folders <= total {
-        return (files, folders);
-    }
-    let mut half = total.div_ceil(2);
-    // 两段都有内容且至少能显示两行时，每段都保留一行。
-    if total >= 2 && files > 0 && folders > 0 {
-        half = half.clamp(1, total - 1);
-    }
-    let mut show_files = half.min(files);
-    let mut show_folders = (total - show_files).min(folders);
-    show_files += (total - show_files - show_folders).min(files - show_files);
-    show_folders += (total - show_files - show_folders).min(folders - show_folders);
-    (show_files, show_folders)
-}
-
-/// 绘制最近列表的一行，并登记点击区域（`start_hits`）。
-fn draw_recent_row(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    row: Rect,
-    kind: RecentKind,
-    index: usize,
-    parent: &Parent,
-) {
-    let p = &*app.palette;
-    let editor = app.layout.editor;
-    let cy = icon_center_y(app, row, app.fonts.ui);
-    let (open, forget, name, tag) = match kind {
-        RecentKind::Folder => {
-            let folder = &app.state.recent[index];
-            if crate::app::recent_host(folder).is_some() {
-                icons::server(frame, (row.x + 18.0, cy), p.text_muted, editor);
-            } else if app.recent_group(folder).is_some() {
-                icons::folders(frame, (row.x + 11.0, cy - 6.0), p.folder, editor);
-            } else {
-                icons::folder(frame, (row.x + 11.0, cy - 6.0), false, p.folder, editor);
-            }
-            (
+    for (entry, index) in rows {
+        let row = Rect::new(x, y, w, ROW);
+        let (open, forget, parent) = match entry {
+            Recent::Folder(_) => (
                 StartAction::Recent(index),
                 StartAction::Forget(index),
-                app.recent_title(folder),
-                app.recent_tag(folder),
-            )
-        }
-        RecentKind::File => {
-            let file = &app.state.recent_files[index];
-            // 图标按目标的文件名选择，名称显示快捷方式的名字。
-            draw_file_icon(
-                frame,
-                p,
-                (row.x + 12.0, cy),
-                &winc_editor::display_name(file),
-                editor,
-            );
-            (
+                &parents[index],
+            ),
+            Recent::File(_) => (
                 StartAction::RecentFile(index),
                 StartAction::ForgetFile(index),
-                app.recent_file_title(file),
-                None,
-            )
-        }
-    };
-    let hovered = matches!(app.pointer.hover, Hover::Start(a) if a == open || a == forget);
-    draw_row_bg(app, frame, row, open);
+                &file_parents[index],
+            ),
+        };
+        let hovered = matches!(app.pointer.hover, Hover::Start(a) if a == open || a == forget);
+        draw_row_bg(app, frame, row, open);
 
-    // ✕ 只在悬停时显示，但其位置始终预留，名称和路径不会因 ✕ 出现而移动。
-    let close = Rect::new(
-        row.right() - 4.0 - BUTTON_SMALL,
-        row.y + (ROW - BUTTON_SMALL) / 2.0,
-        BUTTON_SMALL,
-        BUTTON_SMALL,
-    );
-    // 项目文件名称后加淡色标注，样式同侧栏的「未保存」。
-    let tag_w = tag.map_or(0.0, |tag| 6.0 + frame.measure(Font::ui(app.fonts.ui), tag));
-    let width = close.x - 8.0 - (row.x + 36.0);
-    let parent_w = recent_parent_space(frame, parent, app.fonts.ui_small, width);
-    let room = (width - tag_w - parent_w).max(0.0);
-    let name = ellipsize(frame, &name, app.fonts.ui, room);
-    let mut end = ui_text(frame, app, row.x + 36.0, row, &name, p.text, editor);
-    if let Some(tag) = tag {
-        end = ui_text(frame, app, end + 6.0, row, tag, p.text_muted, editor);
-    }
+        let cy = icon_center_y(app, row, app.fonts.ui);
+        let (name, tag) = match entry {
+            Recent::Folder(folder) => {
+                if crate::app::recent_host(folder).is_some() {
+                    icons::server(frame, (row.x + 18.0, cy), p.text_muted, editor);
+                } else if app.recent_group(folder).is_some() {
+                    icons::folders(frame, (row.x + 11.0, cy - 6.0), p.folder, editor);
+                } else {
+                    icons::folder(frame, (row.x + 11.0, cy - 6.0), false, p.folder, editor);
+                }
+                (app.recent_title(folder), app.recent_tag(folder))
+            }
+            Recent::File(file) => {
+                let name = winc_editor::display_name(file).into_owned();
+                draw_file_icon(frame, p, (row.x + 12.0, cy), &name, editor);
+                (name, None)
+            }
+        };
 
-    // 名称之后是淡色的上级目录（用户主目录缩写为 `~`），放不下时截短，同名目录保留区分
-    // 彼此的部分（见 `fit_parent`）。
-    let room = close.x - 8.0 - (end + 10.0);
-    if !parent.text.is_empty() && room > 40.0 {
-        let parent = fit_parent(frame, parent, app.fonts.ui_small, room);
-        ui_text_small(frame, app, end + 10.0, row, &parent, p.text_dim, editor);
-    }
-
-    if hovered {
-        draw_button(
-            frame,
-            p,
-            close,
-            editor,
-            app.pointer.hover == Hover::Start(forget),
-            false,
+        // ✕ 只在悬停时显示，但其位置始终预留，名称和路径不会因 ✕ 出现而移动。
+        let close = Rect::new(
+            row.right() - 4.0 - BUTTON_SMALL,
+            row.y + (ROW - BUTTON_SMALL) / 2.0,
+            BUTTON_SMALL,
+            BUTTON_SMALL,
         );
-        icons::close(frame, center(close), 6.5, p.text_muted, editor);
+        // 置顶的目录在 ✕ 的位置显示图钉；悬停时换成 ✕。
+        let pinned = matches!(entry, Recent::Folder(folder) if app.state.recent_pinned(folder));
+        if pinned && !hovered {
+            icons::pin(frame, center(close), p.text_dim, editor);
+        }
+        // 项目文件名称后加淡色标注，样式同侧栏的「未保存」。
+        let tag_w = tag.map_or(0.0, |tag| 6.0 + frame.measure(Font::ui(app.fonts.ui), tag));
+        let width = close.x - 8.0 - (row.x + 36.0);
+        let parent_w = recent_parent_space(frame, parent, app.fonts.ui_small, width);
+        let room = (width - tag_w - parent_w).max(0.0);
+        let name = ellipsize(frame, &name, app.fonts.ui, room);
+        let mut end = ui_text(frame, app, row.x + 36.0, row, &name, p.text, editor);
+        if let Some(tag) = tag {
+            end = ui_text(frame, app, end + 6.0, row, tag, p.text_muted, editor);
+        }
+
+        // 名称之后是淡色的上级目录（用户主目录缩写为 `~`），放不下时截短，同名目录保留区分
+        // 彼此的部分（见 `fit_parent`）。
+        let room = close.x - 8.0 - (end + 10.0);
+        if !parent.text.is_empty() && room > 40.0 {
+            let parent = fit_parent(frame, parent, app.fonts.ui_small, room);
+            ui_text_small(frame, app, end + 10.0, row, &parent, p.text_dim, editor);
+        }
+
+        if hovered {
+            draw_button(
+                frame,
+                p,
+                close,
+                editor,
+                app.pointer.hover == Hover::Start(forget),
+                false,
+            );
+            icons::close(frame, center(close), 6.5, p.text_muted, editor);
+        }
+
+        // ✕ 的命中区域排在整行之前：二者都包含鼠标时，先匹配到的是 ✕。
+        app.hits.start.push((close, forget));
+        app.hits.start.push((row, open));
+        y += ROW;
     }
 
-    // ✕ 的命中区域排在整行之前：二者都包含鼠标时，先匹配到的是 ✕。
-    app.hits.start.push((close, forget));
-    app.hits.start.push((row, open));
+    if more {
+        let row = Rect::new(x, y, w, ROW);
+        let action = StartAction::MoreRecent;
+        draw_row_bg(app, frame, row, action);
+        // 放大镜同其他查找入口：面板中可按名称查找全部最近记录。
+        let cy = icon_center_y(app, row, app.fonts.ui);
+        icons::search(frame, (row.x + 18.0, cy), 1.0, p.text_muted, editor);
+        let label = t!("workspace-recent-more");
+        ui_text(frame, app, row.x + 36.0, row, label, p.text_muted, editor);
+        if let Some(key) = keymap::shortcut(Action::OpenRecent) {
+            draw_keycap(app, frame, row.inset(6.0, 0.0), &key, editor);
+        }
+        app.hits.start.push((row, action));
+    }
+}
+
+/// 按打开时间选择最近的行。两类均有记录且能显示两行时，各保留至少一行。
+/// 未记录时间的条目排在末尾，目录在文件之前。
+fn recent_rows(state: &winc_config::State, limit: usize) -> Vec<(Recent<'_>, usize)> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let folders = state.recent.iter().map(|p| Recent::Folder(p)).enumerate();
+    let files = state
+        .recent_files
+        .iter()
+        .map(|p| Recent::File(p))
+        .enumerate();
+    let mut rows: Vec<_> = folders.chain(files).map(|(i, entry)| (entry, i)).collect();
+    rows.sort_by_key(|(entry, _)| {
+        let time = match entry {
+            Recent::Folder(path) => state.recent_opened(path, true),
+            Recent::File(path) => state.recent_opened(path, false),
+        };
+        // 置顶的目录排在最前面，彼此保持列表中的先后（稳定排序）。
+        let pinned = matches!(entry, Recent::Folder(path) if state.recent_pinned(path));
+        (!pinned, std::cmp::Reverse(time.filter(|_| !pinned)))
+    });
+    if limit >= 2 && rows.len() > limit {
+        let folder = matches!(rows[0].0, Recent::Folder(_));
+        let same_kind =
+            |(entry, _): &(Recent<'_>, usize)| matches!(entry, Recent::Folder(_)) == folder;
+        if rows[..limit].iter().all(same_kind)
+            && let Some(other) = rows[limit..].iter().find(|row| !same_kind(row)).copied()
+        {
+            rows[limit - 1] = other;
+        }
+    }
+    rows.truncate(limit);
+    rows
 }
 
 /// 返回最近列表悬停行的位置和完整路径。
@@ -580,7 +412,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         // 图标完整之后（停留、淡出）每帧都是同一张图：用留存的应用图标，不重新渲染。
         let built;
         let pixels: &[u8] = if splash.build < 1.0 {
-            built = crate::app::setup::logo_frame(size, splash.build);
+            built = crate::app::setup::logo_frame(app.app_icon(), size, splash.build);
             &built
         } else {
             app.product_logo(size)
@@ -687,7 +519,14 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         draw_switch(app, frame, row, app.lsp_enabled(), Module::Lsp);
     });
 
-    let (alpha, rise) = staging(intro, 9);
+    let (row, alpha, icon) = line(app, 7);
+    frame.with_opacity(alpha, |frame| {
+        named(app, frame, row, t!("settings-plugins-module"));
+        icons::modules(frame, icon, p.text_muted, clip);
+        draw_switch(app, frame, row, app.plugins_enabled(), Module::Plugins);
+    });
+
+    let (alpha, rise) = staging(intro, 10);
     let label = t!("workspace-start-setup-next");
     let width = (frame.measure(Font::ui(app.fonts.ui), label) + 32.0).round();
     let top = y + rows + GAP + rise;
@@ -910,6 +749,7 @@ fn draw_switch(
         Module::Terminal => Setting::TerminalModule,
         Module::Remote => Setting::RemoteModule,
         Module::Lsp => Setting::LspModule,
+        Module::Plugins => Setting::PluginsModule,
     };
     // 开启程度：0 为关闭，1 为开启，切换途中从原状态过渡到新状态。
     let end = if on { 1.0 } else { 0.0 };
@@ -963,14 +803,21 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
     // 图标与空编辑区页上同一操作的图标相同。
     match action {
         StartAction::Settings => icons::gear(frame, (cx, cy), color, clip),
-        StartAction::Open => icons::files(frame, (cx, cy), 1.0, color, clip),
-        StartAction::OpenFolder => icons::folder(frame, (cx - 7.5, cy - 6.0), true, color, clip),
+        StartAction::NewFile => icons::new_file(frame, (cx - 6.0, cy - 7.5), color, clip),
+        StartAction::Open if !cfg!(target_os = "macos") => {
+            icons::files(frame, (cx, cy), 1.0, color, clip);
+        }
+        StartAction::Open | StartAction::OpenFolder => {
+            icons::folder(frame, (cx - 7.5, cy - 6.0), true, color, clip);
+        }
         StartAction::CloneRepository => icons::git(frame, (cx, cy), 1.0, color, clip),
+        StartAction::Remote => icons::server(frame, (cx, cy), color, clip),
         StartAction::Recent(_)
         | StartAction::Forget(_)
         | StartAction::RecentFile(_)
         | StartAction::ForgetFile(_)
         | StartAction::ClearRecent
+        | StartAction::MoreRecent
         | StartAction::Language
         | StartAction::Appearance(_)
         | StartAction::Theme

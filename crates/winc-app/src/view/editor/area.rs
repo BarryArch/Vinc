@@ -1,11 +1,15 @@
-//! 文本区：当前行、选区、各行的内容（见 `line`、`gutter`）和合并冲突的标题。
+//! 文本区：当前行、选区、各行的内容（见 `line`、`gutter`）、行内诊断（见 `inline_diagnostics`）
+//! 和合并冲突的标题。
 //!
 //! 折叠或展开动画进行中按展开后的位置与高度绘制。
 
 mod gutter;
+mod inline_diagnostics;
 mod line;
+mod place;
 
 pub(in crate::view) use gutter::{blame_ages, draw_blame_cell};
+pub(super) use line::{collect_bracket_colors, supports_bracket_colorization};
 
 use cpui_render::Color;
 use winc_config::BracketGuides;
@@ -15,7 +19,7 @@ use winc_core::wrap::Breaks;
 use winc_editor::Document;
 use winc_editor::git::Blame;
 use winc_editor::git::merge::Conflict;
-use winc_syntax::{Language, Token};
+use winc_syntax::Token;
 
 use super::*;
 use crate::app::FoldMotion;
@@ -56,38 +60,56 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     let rows = (layout.text.h / app.fonts.line_height).ceil() as usize
         + 1
         + motion_ref.map_or(0, |m| m.rows.len());
-    let segments = doc
+    let mut segments = doc
         .folds()
         .segments(first_row, rows, doc.text().line_count());
+    // 颜色色块改变所在行的宽度：有变化时按新的断行重新确定可见的行，新进入视口的行再扫描一次。折叠
+    // 动画中的折叠状态是临时换入的，不在其上重新断行，动画结束后再扫描。
+    let swatches = app.config.color_decorators != Some(false);
+    let passes = if motion_ref.is_none() { 2 } else { 0 };
+    for _ in 0..passes {
+        if !doc.update_swatches(&segments, swatches) {
+            break;
+        }
+        segments = (doc.folds()).segments(first_row, rows, doc.text().line_count());
+    }
     // CSV 按列对齐时需要每一列的起始位置。
     let tab_width = doc.tab_width(app.editor.tab_width);
     let columns = doc.columns(tab_width);
     let origin_x = layout.text.x + pad - doc.scroll_x;
     let span = (origin_x, layout.text.right(), app.metrics.cell);
-    let read_cap = line_read_cap(doc, columns.is_some(), span, (layout.text.x, tab_width));
-    // 括号对解析只在需要绘制引导线时构建，每帧与高亮状态的推算一样最多分析
-    // `HIGHLIGHT_BUDGET` 行；大文件不解析，也不绘制引导线。
+    let read_cap = line_read_cap(
+        doc,
+        columns.is_some(),
+        &segments,
+        span,
+        (layout.text.x, tab_width),
+    );
+    // 括号对解析在开启彩虹括号（非纯文本/Markdown/CSV）或括号对引导线时构建，每帧最多分析
+    // `BRACKET_BUDGET` 行；大文件及超过 `BRACKET_MAX_BYTES` 的文件不构建全文括号树。
     let vertical_guides = app.config.bracket_pair_guides.unwrap_or_default();
-    if vertical_guides == BracketGuides::Off || doc.is_large() {
+    let colorize_brackets = app.config.bracket_pair_colorization != Some(false)
+        && line::supports_bracket_colorization(doc);
+    let need_brackets = colorize_brackets || vertical_guides != BracketGuides::Off;
+    let within_bracket_limit = doc
+        .text()
+        .rope()
+        .is_some_and(|r| r.len_bytes() <= BRACKET_MAX_BYTES);
+    if !need_brackets || !within_bracket_limit {
         doc.clear_brackets();
     } else {
-        app.caches.highlight_pending |= doc.update_brackets(tab_width, HIGHLIGHT_BUDGET);
+        app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
-    let mut pending = false;
-    let states: Vec<Option<LineState>> = segments
-        .iter()
-        .map(|range| {
-            let start = doc.highlight_state(range.start, HIGHLIGHT_BUDGET);
-            // 行未读全时，下一行的高亮状态无法由该行顺推：先推算到本段最后一行，绘制时逐行取用。
-            if read_cap < MAX_LINE_BYTES {
-                doc.highlight_state(range.end.saturating_sub(1), HIGHLIGHT_BUDGET);
-            }
-            // 精确的状态尚未推算到时（远距离跳转之后），先按附近的内容推算的近似状态着色。
-            pending |= start.is_none();
-            start.or_else(|| Some(doc.approx_highlight_state(range.start)))
-        })
-        .collect();
-    app.caches.highlight_pending |= pending;
+    let mut visible_tokens = Vec::new();
+    for range in &segments {
+        let last = range.end.saturating_sub(1);
+        app.caches.highlight_pending |= !doc.prepare_highlight(last);
+        for line in range.clone() {
+            let mut tokens = Vec::new();
+            doc.highlight_tokens(line, &mut tokens);
+            visible_tokens.push(tokens);
+        }
+    }
     // 鼠标在行号栏上时，所有可折叠的行都绘制箭头（已折叠的行始终绘制）；隐藏行号时不画箭头。
     let foldable: Vec<usize> = if line_numbers && app.pointer.hover == Hover::Gutter {
         let tab_width = doc.tab_width(app.editor.tab_width);
@@ -214,7 +236,6 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                 .then(|| line::active_guide(text, caret_line, &visible, tab_width, indent_unit))
                 .flatten(),
             columns: columns.as_deref(),
-            language: doc.highlighter.language(),
             focused: app.focus == Focus::Editor,
             show_matches,
             // 光标所在的词在屏幕上其他位置的出现。查找条打开时只标注查找结果，重命名时只标注
@@ -247,7 +268,6 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             blame: blame.as_deref(),
             blame_w,
             ages,
-            now,
             blame_hover,
             line_blame,
             problems: app.latex_problem_lines(id),
@@ -262,6 +282,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         screen.draw_conflict_tints(frame, &conflicts);
         screen.draw_merge_tints(frame);
         screen.draw_open_hunk(frame);
+        screen.draw_diagnostic_tints(frame);
         screen.draw_current_lines(frame);
         screen.draw_selections(frame);
         screen.draw_rulers(frame);
@@ -273,22 +294,27 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             Rect::new(layout.editor.x, top, layout.editor.w, h.max(0.0))
         });
         // 专注模式：光标所在段落以外的行画得淡一些。
-        let focus = (app.markdown_focus() && app.focus == Focus::Editor)
+        let at = doc.selection.head;
+        let focus = (app.focus == Focus::Editor)
             .then(|| text.rope())
             .flatten()
-            .map(|rope| crate::app::preview::markdown::paragraph_lines(rope, doc.selection.head));
-        // 每一段都从行首的高亮状态开始绘制：精确状态，或尚未推算到时的近似状态。
-        for (range, start) in segments.iter().zip(&states) {
-            let mut state = start.unwrap_or(LineState::Normal);
+            .and_then(|rope| {
+                if app.markdown_focus() {
+                    Some(crate::app::preview::markdown::paragraph_lines(rope, at))
+                } else {
+                    app.latex_focus()
+                        .then(|| crate::app::preview::latex::paragraph_lines(rope, at))
+                }
+            });
+        let mut visible_tokens = visible_tokens.iter();
+        for range in &segments {
             text.visit_lines(range.start, read_cap, |line, line_start, content| {
                 if line >= range.end {
                     return ControlFlow::Break(());
                 }
-                if read_cap < MAX_LINE_BYTES {
-                    state = doc.known_highlight_state(line).unwrap_or(state);
-                }
+                let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
                 let mut draw = |frame: &mut Frame<'_>| {
-                    screen.draw_line(frame, &mut scratch, line, line_start, content, &mut state)
+                    screen.draw_line(frame, &mut scratch, line, line_start, content, tokens)
                 };
                 let opacity = match focus {
                     Some((first, last)) if line < first || line > last => FOCUS_DIM,
@@ -308,6 +334,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     }
     app.hits.merge = merge_hits;
     app.hits.lsp_diagnostics.extend(scratch.lsp_hits);
+    app.hits.inlays.extend(scratch.inlay_hits);
     if scratch.lsp_actions.is_some() {
         app.hits.lsp_actions = scratch.lsp_actions;
     }
@@ -381,7 +408,6 @@ struct Screen<'a> {
     active_guide: Option<(usize, Range<usize>)>,
     /// CSV 按列对齐时各列的位置。
     columns: Option<&'a Columns>,
-    language: &'static Language,
     /// 是否绘制光标；仅编辑区有焦点时为真。
     focused: bool,
     /// 是否标注查找结果。
@@ -414,12 +440,10 @@ struct Screen<'a> {
     /// 与 `HEAD` 比较得到的改动，以及改动卡片打开的一处。
     hunks: &'a [LineHunk],
     open: Option<usize>,
-    /// 逐行追溯、追溯栏的宽度、最旧和最新的提交时间、当前时间（Unix 秒），以及鼠标所指的
-    /// 提交（`commits` 中的位置）。
+    /// 逐行追溯、追溯栏的宽度、最旧和最新的提交时间，以及鼠标所指的提交（`commits` 中的位置）。
     blame: Option<&'a Blame>,
     blame_w: f32,
     ages: Option<(i64, i64)>,
-    now: i64,
     blame_hover: Option<u32>,
     /// 当前行追溯：光标所在的行和要写在行尾的说明。
     line_blame: Option<(usize, String)>,
@@ -481,8 +505,12 @@ struct Scratch {
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
     lsp_hits: Vec<crate::app::hits::DiagnosticHit>,
+    /// 本帧绘制的内联提示各部分的命中范围。
+    inlay_hits: Vec<crate::app::hits::InlayHit>,
     /// 逐行复用：本行标为未使用的诊断覆盖的列（相对 `Row::chars`），升序且互不重叠。
     faded: Vec<Range<usize>>,
+    /// 逐行复用：本行彩虹括号的列（相对 `Row::chars`）与颜色，按列升序。
+    bracket_colors: Vec<(usize, Color)>,
     /// 当前文档可用的快速修复按钮。
     lsp_actions: Option<Rect>,
     /// 主光标的位置；输入法候选框跟随该位置。
@@ -520,7 +548,9 @@ impl Scratch {
             inline_blame_hit: None,
             http_hits: Vec::new(),
             lsp_hits: Vec::new(),
+            inlay_hits: Vec::new(),
             faded: Vec::new(),
+            bracket_colors: Vec::new(),
             lsp_actions: None,
             ime_cursor: None,
             caret: CaretDraw::default(),
@@ -556,7 +586,6 @@ struct Row<'r> {
     /// 行号、书签、折叠箭头在行号栏中的顶边和基线（见 `Screen::draw_line`）。
     gutter_y: f32,
     gutter_baseline: f32,
-    slice: RopeSlice<'r>,
     /// 整行的开头部分，用于计算缩进。
     head: RopeSlice<'r>,
     /// 绘制的字符（过长的行只取开头部分），以及是否已截断。
@@ -568,11 +597,13 @@ struct Row<'r> {
     breaks: Breaks,
     /// 按列对齐时各字符的单元格位置、所属的列和分隔符。
     aligned: Option<(&'r [usize], &'r [usize], char)>,
+    /// 各字符之前内联提示的虚拟宽度；按窗口读取的长行和截断的行没有提示。
+    gaps: text::Gaps<'r>,
     /// 本行是否已折叠。
     collapsed: bool,
-    /// 第 `i` 项是 `chars` 的前 `i` 个字符末尾所在的单元格（含 `base`）；首次使用时计算
-    /// （见 `Screen::place`），一行中的标记无论多少只计算一次。
-    prefix: std::cell::OnceCell<Vec<usize>>,
+    /// 各段首次查询时建立位置表，单段行无需分配段索引。
+    prefix: std::cell::OnceCell<text::RowX>,
+    following: Vec<std::cell::OnceCell<text::RowX>>,
 }
 
 impl Row<'_> {
@@ -656,14 +687,18 @@ impl Screen<'_> {
         let p = &*self.app.palette;
         let editor = self.app.layout.editor;
         let clip = Rect::new(editor.x, self.text_rect.y, editor.w, self.text_rect.h);
-        // 冲突在两侧各有一段，底色半透明，只按第一侧绘制，避免叠加后颜色加深。
+        // 冲突和审阅出来的冲突解决在两侧各有一段，底色半透明，只按第一侧绘制，避免叠加后
+        // 颜色加深。
         let segments = (aligned.iter().enumerate()).flat_map(|(side, align)| {
-            (align.segments().iter()).filter(move |segment| side == 0 || segment.conflict.is_none())
+            (align.segments().iter()).filter(move |segment| {
+                side == 0 || (segment.conflict.is_none() && !segment.resolved)
+            })
         });
         for segment in segments {
             let shade = match segment.conflict {
                 Some(_) if !self.doc.folds().is_collapsed(segment.file.start) => continue,
                 Some(_) => git::merge::conflict_shade(p),
+                None if segment.resolved => git::merge::conflict_shade(p),
                 None => git::merge::merged_shade(p, segment),
             };
             let (color, edge) = (shade.line, shade.edge);
@@ -734,11 +769,11 @@ impl Screen<'_> {
         }
     }
 
-    /// 绘制长行参考线（`editor.rulers`）：第 N 列之后的竖线，位于文字的下层，颜色同光标所在
-    /// 代码块的缩进参考线。
+    /// 绘制长行参考线（`editor.rulers`，没有设置时取语言的编辑器默认值）：第 N 列之后的竖线，
+    /// 位于文字的下层，颜色同光标所在代码块的缩进参考线。
     fn draw_rulers(&self, frame: &mut Frame<'_>) {
         let color = self.app.palette.indent_guide_active;
-        for &column in &self.app.config.editor_rulers {
+        for &column in crate::app::rulers(&self.app.config, self.doc) {
             let x = (self.origin_x + column as f32 * self.cell).round();
             let line = Rect::new(x, self.text_rect.y, 1.0, self.text_rect.h);
             frame.rect_clipped(line, 0.0, color, self.text_rect);

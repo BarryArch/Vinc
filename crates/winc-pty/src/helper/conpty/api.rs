@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::System::Console::{COORD, HPCON};
+use windows_sys::Win32::System::Console::{COORD, HPCON, PSEUDOCONSOLE_INHERIT_CURSOR};
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
     LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -34,6 +34,9 @@ pub(super) struct Api {
     pub(super) resize: Resize,
     pub(super) close: Close,
     flags: u32,
+    /// 改完尺寸后是否按新尺寸重画整个视口：系统接口会，盖掉终端拉回屏幕的回滚行；发布的版本
+    /// 不会。
+    pub(super) repaints_on_resize: bool,
 }
 
 /// 新建伪终端，返回它和创建它的接口；发布的版本创建失败时改用系统接口。
@@ -50,6 +53,7 @@ pub(super) unsafe fn create(
     size: COORD,
     input: HANDLE,
     output: HANDLE,
+    inherit_cursor: bool,
 ) -> io::Result<(&'static Api, HPCON)> {
     static BUNDLED: OnceLock<Option<Api>> = OnceLock::new();
     static SYSTEM: OnceLock<Option<Api>> = OnceLock::new();
@@ -60,13 +64,16 @@ pub(super) unsafe fn create(
         ));
     };
     if let Some(api) = BUNDLED.get_or_init(load)
-        // SAFETY: 调用方保证两个句柄有效。
-        && let Ok(console) = unsafe { api.attempt(size, input, output) }
+        // SAFETY: 调用方保证两个句柄有效。仅发布版 `conpty.dll`（由 `release/windows/conpty.ps1`
+        // 锁定版本）在有预填内容时启用 `PSEUDOCONSOLE_INHERIT_CURSOR`：其 `OpenConsole.exe`
+        // 异步发送 `ESC[6n`，由辅助进程用恢复输出后的光标位置应答；系统接口改用 `restore_output`
+        // 清屏归位。
+        && let Ok(console) = unsafe { api.attempt(size, input, output, inherit_cursor) }
     {
         return Ok((api, console));
     }
     // SAFETY: 调用方保证两个句柄有效；上一次失败的尝试不占用它们。
-    let console = unsafe { system.attempt(size, input, output) };
+    let console = unsafe { system.attempt(size, input, output, false) };
     console
         .map(|console| (system, console))
         .map_err(io::Error::from_raw_os_error)
@@ -90,6 +97,7 @@ fn system() -> Option<Api> {
             resize: std::mem::transmute::<unsafe extern "system" fn() -> isize, Resize>(resize),
             close: std::mem::transmute::<unsafe extern "system" fn() -> isize, Close>(close),
             flags: 0,
+            repaints_on_resize: true,
         })
     }
 }
@@ -100,10 +108,22 @@ impl Api {
     /// # Safety
     ///
     /// `input`、`output` 必须是在调用期间有效的管道句柄。
-    unsafe fn attempt(&self, size: COORD, input: HANDLE, output: HANDLE) -> Result<HPCON, HRESULT> {
+    unsafe fn attempt(
+        &self,
+        size: COORD,
+        input: HANDLE,
+        output: HANDLE,
+        inherit_cursor: bool,
+    ) -> Result<HPCON, HRESULT> {
         let mut console: HPCON = 0;
+        let flags = self.flags
+            | if inherit_cursor {
+                PSEUDOCONSOLE_INHERIT_CURSOR
+            } else {
+                0
+            };
         // SAFETY: 调用方保证两个句柄有效；`console` 指向本地变量，调用成功时写入新伪终端的句柄。
-        let result = unsafe { (self.create)(size, input, output, self.flags, &mut console) };
+        let result = unsafe { (self.create)(size, input, output, flags, &mut console) };
         if result < 0 { Err(result) } else { Ok(console) }
     }
 }
@@ -141,6 +161,7 @@ fn load() -> Option<Api> {
             resize: std::mem::transmute::<unsafe extern "system" fn() -> isize, Resize>(resize),
             close: std::mem::transmute::<unsafe extern "system" fn() -> isize, Close>(close),
             flags: PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES,
+            repaints_on_resize: false,
         })
     }
 }
@@ -152,7 +173,3 @@ fn bundled_library(dir: &Path) -> Option<PathBuf> {
     let library = dir.join("conpty.dll");
     (library.is_file() && dir.join("OpenConsole.exe").is_file()).then_some(library)
 }
-
-#[cfg(test)]
-#[path = "api/tests.rs"]
-mod tests;

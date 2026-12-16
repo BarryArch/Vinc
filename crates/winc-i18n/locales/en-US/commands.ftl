@@ -5,18 +5,27 @@ cmd-quick-open = Go to File…
 cmd-go-to-symbol = Go to Symbol in File…
 cmd-go-to-line = Go to Line…
 cmd-go-to-definition = Go to Definition
+cmd-go-to-implementation = Go to Implementation
+cmd-go-to-supertypes = Go to Supertypes
+cmd-go-to-declaration = Go to Declaration
+cmd-switch-header-source = Switch Header/Source
+cmd-go-to-type-definition = Go to Type Definition
 cmd-open-link = Open Link
 cmd-find-references = Find References
 cmd-go-back = Back
 cmd-go-forward = Forward
+cmd-jump-history = Show Jump History
 cmd-settings = Settings
 cmd-export-settings = Export Settings…
+cmd-open-config = Open Global Config File
 cmd-import-settings = Import Settings…
 cmd-release-notes = Release Notes
 cmd-recent-notices = Recent Notices
 cmd-keyboard-shortcuts = Keyboard Shortcuts
 cmd-record-keys = Record Keys
 cmd-new-file = New File
+cmd-new-file-in-current-folder = New File in Current Folder
+cmd-new-file-in-root = New File in Root Folder
 cmd-new-window = New Window
 cmd-reload-from-disk = Reload All from Disk
 cmd-open-file = Open…
@@ -26,11 +35,14 @@ cmd-save-project-as = Save Project As…
 cmd-open-project = Open Project…
 cmd-remote-connect = Remote: Connect to SSH Host…
 cmd-remote-disconnect = Remote: Disconnect
+cmd-remote-forward-port = Remote: Forward a Port…
 cmd-open-recent = Open Recent…
 cmd-open-recent-file = Open Recent File…
 cmd-open-wsl-folder = Open WSL Folder
 cmd-save = Save
+cmd-save-without-formatting = Save Without Formatting
 cmd-save-as = Save As…
+cmd-save-all = Save All
 cmd-close-tab = Close Tab
 cmd-close-other-tabs = Close Other Tabs
 cmd-close-all-tabs = Close All Tabs
@@ -87,6 +99,7 @@ cmd-copy = Copy
 cmd-paste = Paste
 cmd-select-all = Select All
 cmd-toggle-comment = Toggle Line Comment
+cmd-toggle-block-comment = Toggle Block Comment
 cmd-markdown-bold = Markdown: Toggle Bold
 cmd-markdown-italic = Markdown: Toggle Italic
 cmd-markdown-code = Markdown: Toggle Inline Code
@@ -102,12 +115,14 @@ cmd-markdown-paragraph = Markdown: Paragraph
 cmd-markdown-quote = Markdown: Toggle Quote
 cmd-markdown-ordered-list = Markdown: Toggle Ordered List
 cmd-markdown-bullet-list = Markdown: Toggle Bulleted List
+cmd-markdown-toggle-task = Markdown: Toggle Task Checkbox
 cmd-markdown-code-block = Markdown: Code Block
 cmd-markdown-math-block = Markdown: Math Block
 cmd-markdown-table = Markdown: Insert Table
 cmd-markdown-link = Markdown: Insert Link
 cmd-markdown-image = Markdown: Insert Image
 cmd-markdown-focus-mode = Markdown: Toggle Focus Mode
+cmd-latex-focus-mode = LaTeX: Toggle Focus Mode
 cmd-markdown-typewriter-mode = Markdown: Toggle Typewriter Mode
 cmd-markdown-paste-plain = Markdown: Paste as Plain Text
 cmd-delete-line = Delete Line
@@ -120,6 +135,10 @@ cmd-cursor-home = Move Cursor to Line Start
 cmd-cursor-end = Move Cursor to Line End
 cmd-cursor-line-start = Move Cursor to Start of Whole Line
 cmd-cursor-line-end = Move Cursor to End of Whole Line
+cmd-cursor-paragraph-up = Move Cursor to Previous Paragraph
+cmd-cursor-paragraph-down = Move Cursor to Next Paragraph
+cmd-select-paragraph-up = Select to Previous Paragraph
+cmd-select-paragraph-down = Select to Next Paragraph
 cmd-delete-left = Delete Previous Character
 cmd-delete-right = Delete Next Character
 cmd-delete-all-right = Delete to Line End
@@ -138,6 +157,7 @@ cmd-copy-lines-down = Copy Line Down
 cmd-join-lines = Join Lines
 cmd-expand-selection = Expand Selection
 cmd-shrink-selection = Shrink Selection
+cmd-select-line = Select Line
 cmd-add-cursor-above = Add Cursor Above
 cmd-add-cursor-below = Add Cursor Below
 cmd-add-next-occurrence = Add Selection to Next Match
@@ -219,10 +239,11 @@ cmd-delete-file-permanently = Delete Permanently
 cmd-open-selected = Open
 cmd-preview-selected = Open (Keep Focus in File Tree)
 cmd-find-in-folder = Find in Folder…
+cmd-collapse-all-folders = Collapse All Folders
 cmd-toggle-sidebar = Show or Hide Sidebar
 cmd-focus-sidebar = Focus Sidebar
 cmd-show-files = Show Files
-cmd-show-outline = Show Outline
+cmd-show-outline = Show or Hide Outline
 cmd-increase-font-size = Increase Font Size
 cmd-decrease-font-size = Decrease Font Size
 cmd-reset-font-size = Reset Font Size
@@ -230,6 +251,9 @@ cmd-zoom-in = Zoom In
 cmd-zoom-out = Zoom Out
 cmd-reset-zoom = Reset Zoom
 cmd-toggle-full-screen = Toggle Full Screen
+cmd-toggle-always-on-top = Toggle Always on Top
+window-always-on-top-on = The window now stays on top
+window-always-on-top-off = The window no longer stays on top
 cmd-theme-auto = Theme: Match System
 cmd-theme-light = Theme: Light
 cmd-theme-dark = Theme: Dark
@@ -290,6 +314,7 @@ cmd-git-unstage-all = Git: Unstage All Changes
 cmd-git-stage-file = Git: Stage Current File
 cmd-git-file-history = Git: Show History of Current File
 cmd-git-compare-with-branch = Git: Compare with Branch…
+cmd-git-compare-with-previous = Git: Compare with Previous Version
 cmd-git-selection-history = Git: Show History for Selection
 cmd-git-blame = Git: Blame
 cmd-show-commit = Git: Commit…
@@ -371,12 +396,21 @@ cmd-cli-usage =
       winc ssh://host/folder [ssh://host/file:line[:col]]
                             Open a folder on a remote host and files in it (needs the Remote module)
       winc -                Read standard input (e.g. cargo build 2>&1 | winc -)
+      winc plugin new plugin-id [-o folder]
+                            Create a plugin folder with a sample command, toolbar button and translations (named after the ID by default)
+      winc plugin check [folder]
+                            Check a plugin folder (the current folder by default) and list its problems
+      winc plugin pack [folder] [-o file.zip]
+                            Check a plugin folder and pack it into a zip that Winc can install (id-version.zip by default)
+      winc plugin import-vscode extension-folder [-o folder]
+                            Convert a VS Code extension’s snippets, languages and color themes into a new plugin folder (publisher.name-winc by default)
       -g, --goto file:line[:col]
                             Same as file:line[:col], for tools that call the editor this way
       -d, --diff file1 file2
                             Compare two files side by side; repeatable (e.g. git difftool: winc -w -d "$LOCAL" "$REMOTE")
       -m, --merge current incoming base result
                             Three-way merge, resolving conflicts in the result file (e.g. git mergetool: winc -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED")
+      -a, --add             Add folders to the current window’s project (e.g. winc -a .)
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "winc -w")
       -n, --new-instance    Start a separate process instead of handing off to the running Winc
       -h, --help            Show this help
@@ -387,6 +421,9 @@ cmd-cli-bad-ssh = Can’t open “{ $link }”: expected ssh://[user@]host[:port
 cmd-cli-ssh-mixed = ssh:// arguments must all name the same host and can’t be mixed with local paths
 cmd-cli-ssh-one-off = --wait and - can’t be used with ssh:// arguments
 cmd-cli-ssh-folders = Only one ssh:// argument can be a folder; the others must be files in it
+cmd-cli-add-needs-folder = --add requires a folder
+cmd-cli-add-conflicting-option = --wait, --diff, --merge and - can’t be used with --add
+cmd-cli-add-not-folder = “{ $path }” isn’t an existing local folder; --add adds folders only
 cmd-cli-wait-needs-file = --wait requires a file
 cmd-cli-diff-needs-files = --diff requires two files
 cmd-cli-diff-not-file = “{ $path }” doesn’t exist or isn’t a file; --diff compares existing files only
@@ -398,6 +435,64 @@ cmd-cli-wait-folder = “{ $path }” is a folder; --wait can only open files
 cmd-cli-open-failed = Couldn’t open “{ $path }”: { $error }
 cmd-cli-no-such-folder = The folder doesn’t exist
 cmd-cli-event-loop-failed = Couldn’t create the event loop: { $error }
+cmd-cli-plugin-needs-command = vinc plugin requires a command: new, check, pack or import-vscode
+cmd-cli-plugin-unknown-command = Unknown plugin command “{ $command }”: expected new, check, pack or import-vscode
+cmd-cli-plugin-extra-argument = Unexpected argument “{ $arg }”: give at most one plugin folder
+cmd-cli-plugin-output-needs-file = -o requires a file name
+cmd-cli-plugin-not-folder = Not a folder
+cmd-cli-plugin-unreadable = Can’t read the plugin folder “{ $path }”: { $error }
+cmd-cli-plugin-error = error
+cmd-cli-plugin-warning = warning
+cmd-cli-plugin-summary =
+    { $errors ->
+        [one] 1 error
+       *[other] { $errors } errors
+    }, { $warnings ->
+        [one] 1 warning
+       *[other] { $warnings } warnings
+    }
+cmd-cli-plugin-pack-stopped = The plugin has errors and wasn’t packed
+cmd-cli-plugin-pack-several = The folder contains several plugins. Pack each plugin folder separately
+cmd-cli-plugin-checking = Checking { $path }
+cmd-cli-plugin-pack-unpackable = Can’t pack “{ $file }”: dot files, symbolic links and files outside the plugin folder are left out
+cmd-cli-plugin-pack-case = “{ $file }” and “{ $other }” differ only in case, which the installer rejects
+cmd-cli-plugin-pack-too-large = The plugin is too large for a zip package
+cmd-cli-plugin-overview-not-file = Not a regular file
+cmd-cli-plugin-overview-too-large = Larger than 64 KiB
+cmd-cli-plugin-overview-not-utf8 = Not valid UTF-8 text
+cmd-cli-plugin-write-failed = Couldn’t write “{ $path }”: { $error }
+cmd-cli-plugin-packed =
+    { $count ->
+        [one] Packed 1 file into { $path }
+       *[other] Packed { $count } files into { $path }
+    }
+cmd-cli-plugin-new-needs-id = new requires a plugin ID, such as acme.tools
+cmd-cli-plugin-new-invalid-id = Invalid plugin ID “{ $id }”: use lowercase letters, digits, “.”, “-” and “_”, don’t end it with “.”, and don’t start it with a Windows device name such as con, aux or com1
+cmd-cli-plugin-new-extra-argument = Unexpected argument “{ $arg }”: new takes one plugin ID
+cmd-cli-plugin-new-created = Created { $path }. Load it in Vinc with Settings → Plugins → Add Plugin → Load Development Plugin.
+cmd-cli-plugin-import-needs-folder = import-vscode requires a VS Code extension folder
+cmd-cli-plugin-import-unreadable = Can’t read the extension folder “{ $path }”: { $error }
+cmd-cli-plugin-import-no-manifest = package.json isn’t a JSON object
+cmd-cli-plugin-import-outside = Not a file inside the extension folder
+cmd-cli-plugin-import-too-large = Larger than { $limit } MiB
+cmd-cli-plugin-import-occupied = The output folder “{ $path }” isn’t empty
+cmd-cli-plugin-import-file-skipped = Skipped { $file }: { $error }
+cmd-cli-plugin-import-snippet-syntax = Skipped the snippet “{ $name }” in { $file }: it uses snippet syntax that Vinc doesn’t support
+cmd-cli-plugin-import-snippet-fields = Skipped the snippet “{ $name }” in { $file }: its prefix or body is missing or invalid
+cmd-cli-plugin-import-language = Skipped { $file }: the language “{ $language }” is neither built in nor defined by the extension
+cmd-cli-plugin-import-extension = Skipped the extension “{ $extension }” of the language “{ $language }”: Vinc matches single-part extensions only
+cmd-cli-plugin-import-not-converted = Not converted: { $items }
+cmd-cli-plugin-import-converted =
+    Wrote { $path } with { $snippets ->
+        [one] 1 snippet
+       *[other] { $snippets } snippets
+    }, { $languages ->
+        [one] 1 language entry
+       *[other] { $languages } language entries
+    } and { $themes ->
+        [one] 1 theme
+       *[other] { $themes } themes
+    }
 
 ## Keyboard Shortcuts page: command scopes and groups
 
@@ -418,5 +513,12 @@ cmd-group-edit = Edit
 cmd-group-find = Find
 cmd-group-tree = File Tree
 cmd-group-view = View
+cmd-group-plugins = Plugins
 
 cmd-clear-recent = Clear Recent
+
+cmd-insert-snippet = Insert Snippet…
+cmd-new-plugin = Plugins: New Plugin…
+cmd-edit-snippets = Edit Snippets
+cmd-edit-project-snippets = Edit Project Snippets
+completion-kind-snippet = Snippet

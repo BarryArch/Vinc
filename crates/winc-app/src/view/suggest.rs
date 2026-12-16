@@ -2,21 +2,27 @@
 //! 目录（按目录补全时只有名字），命令行为名字和快捷键，候选行为名称和类型；下方放不下时显示在
 //! 光标上方。语言服务器候选的说明卡片见 `doc`。
 
-use super::popup_menu::{MARGIN, ROW_INSET};
+use super::popup_menu::{
+    GRID_CELL, GRID_GAP, GRID_PAD_X, GRID_PAD_Y, MARGIN, ROW_INSET, SEPARATOR, SEPARATOR_INSET,
+    band_ink, grid_height_for, grid_width,
+};
 use super::*;
+use crate::app::preview::markdown::slash::QUICK_COUNT;
 use crate::app::preview::markdown::suggest::Hit;
 use crate::app::preview::markdown::suggest::SUGGEST_VISIBLE;
-use crate::app::{MenuIcon, POPUP_PAD, ScrollArea};
+use crate::app::{GRID_COLS, MenuIcon, POPUP_PAD, ScrollArea};
 
 mod doc;
 
 /// 列表的最小、最大宽度（逻辑像素）。
 const WIDTH: (f32, f32) = (240.0, 460.0);
+/// 顶部快捷网格与下方列表之间分隔区域的高度（逻辑像素）。
+const QUICK_SEP: f32 = SEPARATOR;
 /// 每行底色上下各缩进的距离（逻辑像素）：相邻两行的底色之间相隔两倍于此。
 const BAND_INSET: f32 = 1.0;
 /// 行内左右两侧的留白（逻辑像素）：图标离底色左边、快捷键离底色右边的距离相同。
 const PAD: f32 = 8.0;
-/// 图标所占的宽度（逻辑像素）。
+/// 图标所占的宽度（逻辑像素），等于写作命令图标与文件图标的宽度。
 const ICON: f32 = 16.0;
 /// 图标与文字之间的距离（逻辑像素）。
 const ICON_GAP: f32 = 6.0;
@@ -41,12 +47,15 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     }
     let n = suggest.hits.len();
     let commands = matches!(suggest.hits.first(), Some(Hit::Command(_)));
+    let quick = suggest.quick_strip();
+    let list_offset = if quick { QUICK_COUNT } else { 0 };
+    let list_len = n - list_offset;
     let headings = matches!(suggest.hits.first(), Some(Hit::Heading(..)));
     let language = matches!(suggest.hits.first(), Some(Hit::LanguageServer(_)));
     let (size, small) = (app.fonts.completion, app.fonts.completion_small);
     let row_h = (size * 1.7).round().max(20.0);
     let text_x = ROW_INSET + PAD + ICON + ICON_GAP;
-    let widest = (suggest.hits.iter())
+    let widest = (suggest.hits.iter().skip(list_offset))
         .map(|hit| {
             let (name, suffix, dir) = row_texts(hit);
             let dir = if dir.is_empty() {
@@ -62,14 +71,25 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
         })
         .fold(0.0, f32::max);
     let area = app.layout.editor;
+    let min_w = if quick { grid_width() } else { WIDTH.0 };
     let w = (text_x + widest + PAD + ROW_INSET)
-        .clamp(WIDTH.0, WIDTH.1)
+        .clamp(min_w, WIDTH.1)
         .min(area.w - 2.0 * MARGIN);
-    let shown = n.min(SUGGEST_VISIBLE);
-    let scrolls = n > shown;
-    let h = 2.0 * POPUP_PAD + shown as f32 * row_h;
+    let shown = list_len.min(SUGGEST_VISIBLE);
+    let scrolls = list_len > shown;
+    let grid_h = if quick {
+        grid_height_for(QUICK_COUNT)
+    } else {
+        0.0
+    };
+    let strip_h = if quick {
+        grid_h + if shown > 0 { QUICK_SEP } else { 0.0 }
+    } else {
+        0.0
+    };
+    let h = 2.0 * POPUP_PAD + strip_h + shown as f32 * row_h;
     // 与 VS Code 一样把列表左边对齐到已输入文字的开头。
-    let prefix_w = frame.measure(completion_font(size), &suggest.query);
+    let prefix_w = if quick { 0.0 } else { frame.measure(completion_font(size), &suggest.query) };
     let x = (caret.x - prefix_w - text_x)
         .min(area.right() - MARGIN - w)
         .max(area.x + MARGIN);
@@ -84,18 +104,74 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     let p = &*palette;
     draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
     let clip = card.inset(0.0, POPUP_PAD);
-    let first = app.preview.markdown.suggest.first.min(n - shown);
+    let first = app
+        .preview
+        .markdown
+        .suggest
+        .first
+        .min(list_len.saturating_sub(shown));
     app.preview.markdown.suggest.first = first;
     let app_ref = &*app;
     let suggest = &app_ref.preview.markdown.suggest;
     let selected = suggest.selected;
-    let mut hits = Vec::with_capacity(shown);
-    for (i, hit) in suggest.hits.iter().enumerate().skip(first).take(shown) {
-        let top = card.y + POPUP_PAD + (i - first) as f32 * row_h;
+    let mut hits = Vec::with_capacity(list_offset + shown);
+    let mut quick_tip: Option<(Rect, &'static str)> = None;
+    if quick {
+        let strip_top = card.y + POPUP_PAD;
+        let inner_w =
+            GRID_COLS as f32 * GRID_CELL.0 + (GRID_COLS.saturating_sub(1)) as f32 * GRID_GAP;
+        let start_x = card.x + ((card.w - inner_w) / 2.0).max(GRID_PAD_X);
+        let start_y = strip_top + GRID_PAD_Y;
+        for (i, hit) in suggest.hits.iter().take(QUICK_COUNT).enumerate() {
+            let Hit::Command(command) = hit else {
+                continue;
+            };
+            let col = i % GRID_COLS;
+            let row = i / GRID_COLS;
+            let bx = start_x + col as f32 * (GRID_CELL.0 + GRID_GAP);
+            let by = start_y + row as f32 * (GRID_CELL.1 + GRID_GAP);
+            let btn = Rect::new(bx.round(), by.round(), GRID_CELL.0, GRID_CELL.1);
+            let hovered = app_ref.pointer.hover == Hover::Suggest(i);
+            let icon_color = if i == selected {
+                frame.rect_clipped(btn, RADIUS_ROW, p.accent_fill, clip);
+                band_ink(p).0
+            } else if hovered {
+                frame.rect_clipped(btn, RADIUS_ROW, p.hover, clip);
+                p.text
+            } else {
+                p.text_muted
+            };
+            let center = (btn.x + btn.w / 2.0, btn.y + btn.h / 2.0);
+            crate::icons::writing(frame, center, command.glyph(), icon_color, clip);
+            hits.push((btn, i));
+            if hovered {
+                quick_tip = Some((btn, command.label()));
+            }
+        }
+        if shown > 0 {
+            let sep_y = (strip_top + grid_h + (QUICK_SEP - 1.0) / 2.0).round();
+            let line = Rect::new(
+                card.x + SEPARATOR_INSET,
+                sep_y,
+                (card.w - 2.0 * SEPARATOR_INSET).max(0.0),
+                1.0,
+            );
+            frame.rect_clipped(line, 0.0, p.separator, clip);
+        }
+    }
+    let list_top = card.y + POPUP_PAD + strip_h;
+    for (i, hit) in suggest
+        .hits
+        .iter()
+        .enumerate()
+        .skip(list_offset + first)
+        .take(shown)
+    {
+        let top = list_top + (i - list_offset - first) as f32 * row_h;
         let row = Rect::new(card.x, top, card.w, row_h);
         let band = row.inset(ROW_INSET, BAND_INSET);
         // 不同类的命令之间画一道分隔线，位于两行之间，不占高度。
-        if i > first && group_of(app_ref, i) != group_of(app_ref, i - 1) {
+        if i > list_offset + first && group_of(app_ref, i) != group_of(app_ref, i - 1) {
             let line = Rect::new(band.x + PAD, row.y - 0.5, band.w - PAD * 2.0, 1.0);
             frame.rect_clipped(line, 0.0, p.separator, clip);
         }
@@ -123,17 +199,17 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
                 let (glyph, color) = super::workspace::outline::symbol_look(p, kind);
                 icons::symbol(frame, (column, cy - 7.5), glyph, color, clip);
             }
-            // 目录在选中的一行上与文字同色：目录的颜色与选中的底色相近。
-            Hit::Entry(.., true) => {
-                let color = if i == selected { ink } else { p.folder };
-                let at = (column + (ICON - crate::icons::FOLDER_WIDTH) / 2.0, cy - 6.0);
-                crate::icons::folder(frame, at, false, color, clip);
-            }
             // 缓冲区中的词使用变量的图标。
             Hit::Word(_) => {
                 let kind = winc_editor::symbols::SymbolKind::Variable;
                 let (glyph, color) = super::workspace::outline::symbol_look(p, kind);
                 icons::symbol(frame, (column, cy - 7.5), glyph, color, clip);
+            }
+            // 目录在选中的一行上与文字同色：目录的颜色与选中的底色相近。
+            Hit::Entry(.., true) => {
+                let color = if i == selected { ink } else { p.folder };
+                let at = (column + (ICON - crate::icons::FOLDER_WIDTH) / 2.0, cy - 6.0);
+                crate::icons::folder(frame, at, false, color, clip);
             }
             // 标题使用 Markdown 文件的图标。
             _ => {
@@ -188,8 +264,8 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     }
     // 项数多于可见行数时画滚动条，样式与其他列表相同。
     if scrolls {
-        let track = Rect::new(card.x, card.y + POPUP_PAD, card.w, shown as f32 * row_h);
-        let (scroll, content) = (first as f32 * row_h, n as f32 * row_h);
+        let track = Rect::new(card.x, list_top, card.w, shown as f32 * row_h);
+        let (scroll, content) = (first as f32 * row_h, list_len as f32 * row_h);
         let owner = app.editor.active().map_or(0, |doc| doc.id.0);
         draw_scrollbar(
             app,
@@ -206,6 +282,37 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     if language {
         doc::draw_completion_doc(app, frame, card, caret);
     }
+    if let Some((btn, label)) = quick_tip {
+        tooltip::draw_instant_tip(app, frame, btn, label);
+    }
+}
+
+/// 返回一项在列表中的名称、紧随名称的补充和淡色的说明（文件的目录、标题的级别、候选的类型）。
+fn row_texts(hit: &Hit) -> (Cow<'_, str>, &str, Cow<'_, str>) {
+    match hit {
+        Hit::File(path, _) => match path.rsplit_once('/') {
+            Some((dir, name)) => (name.into(), "", dir.into()),
+            None => (path.as_str().into(), "", "".into()),
+        },
+        Hit::Entry(name, ..) | Hit::SnippetChoice(name) | Hit::Word(name) => {
+            (name.as_str().into(), "", "".into())
+        }
+        Hit::Heading(level, text, _) => (text.as_str().into(), "", format!("H{level}").into()),
+        Hit::LanguageServer(row) => (
+            row.label.as_str().into(),
+            row.suffix.as_str(),
+            row.detail.as_str().into(),
+        ),
+        Hit::Command(command) => (command.label().into(), "", "".into()),
+    }
+}
+
+/// 返回补全列表第 `i` 项所属的类；不是命令时为 `None`。
+fn group_of(app: &App, i: usize) -> Option<u8> {
+    match app.preview.markdown.suggest.hits.get(i) {
+        Some(Hit::Command(command)) => Some(command.group()),
+        _ => None,
+    }
 }
 
 /// 返回 `query` 作为 `word` 前缀时命中的字符字节位置；不匹配时为空。
@@ -219,7 +326,7 @@ fn prefix_matches(query: &str, word: &str) -> Vec<usize> {
         .collect()
 }
 
-/// 返回补全列表字号为 `size` 的字体。
+/// 返回补全列表字号 `size` 的字体。
 fn completion_font(size: f32) -> Font {
     Font::new(COMPLETION_FONT, size)
 }
@@ -305,35 +412,4 @@ fn draw_matched_label(
         cursor = completion_text(frame, app, cursor, row, &text[start..], color, clip, size);
     }
     cursor
-}
-
-/// 返回一项在列表中的名称、紧随名称的补充和淡色的说明（文件的目录、标题的级别、命令的快捷键、
-/// 候选的类型）。
-fn row_texts(hit: &Hit) -> (Cow<'_, str>, &str, Cow<'_, str>) {
-    match hit {
-        Hit::File(path, _) => match path.rsplit_once('/') {
-            Some((dir, name)) => (name.into(), "", dir.into()),
-            None => (path.as_str().into(), "", "".into()),
-        },
-        Hit::Entry(name, ..) => (name.as_str().into(), "", "".into()),
-        Hit::Heading(level, text, _) => (text.as_str().into(), "", format!("H{level}").into()),
-        Hit::Word(word) => (word.as_str().into(), "", "".into()),
-        Hit::LanguageServer(row) => (
-            row.label.as_str().into(),
-            row.suffix.as_str(),
-            row.detail.as_str().into(),
-        ),
-        Hit::Command(command) => {
-            let key = command.action().and_then(crate::keymap::shortcut);
-            (command.label().into(), "", key.unwrap_or_default().into())
-        }
-    }
-}
-
-/// 返回补全列表第 `i` 项所属的类；不是命令时为 `None`。
-fn group_of(app: &App, i: usize) -> Option<u8> {
-    match app.preview.markdown.suggest.hits.get(i) {
-        Some(Hit::Command(command)) => Some(command.group()),
-        _ => None,
-    }
 }

@@ -13,6 +13,8 @@ pub(super) struct RecentDetails {
     ///
     /// 从快捷方式打开的目录和文件以快捷方式的名字显示（见 [`State::set_recent_alias`]）。
     aliases: BTreeMap<PathBuf, String>,
+    /// 置顶的目录；它们在 [`State::recent`] 中排在最前面。
+    pinned: Vec<PathBuf>,
 }
 
 /// 别名最多保留的字符数（个）：足够写下一个项目名，又不会把列表行撑得过长。
@@ -42,6 +44,33 @@ impl State {
             &self.recent_details.file_times
         };
         times.get(path).copied()
+    }
+
+    /// 最近目录 `folder` 是否置顶。
+    pub fn recent_pinned(&self, folder: &Path) -> bool {
+        self.recent_details.pinned.iter().any(|p| p == folder)
+    }
+
+    /// 置顶（`pinned` 为真）或取消置顶最近目录 `folder`；不在最近列表中的不改动。
+    ///
+    /// 置顶的目录排在列表最前面，后置顶的在前；取消后排到置顶的目录之后。
+    pub fn set_recent_pinned(&mut self, folder: &Path, pinned: bool) {
+        let Some(at) = self.recent.iter().position(|p| p == folder) else {
+            return;
+        };
+        let pins = &mut self.recent_details.pinned;
+        pins.retain(|p| p != folder);
+        if pinned {
+            pins.push(folder.to_path_buf());
+        }
+        let entry = self.recent.remove(at);
+        self.recent.insert(self.pinned_count(), entry);
+    }
+
+    /// 最近列表开头置顶的目录数。
+    pub(super) fn pinned_count(&self) -> usize {
+        let pins = &self.recent_details.pinned;
+        self.recent.iter().filter(|p| pins.contains(p)).count()
     }
 
     /// 记录在 `time` 打开了目录 `folder`，见 [`State::remember`]。
@@ -126,6 +155,7 @@ impl State {
         let details = &mut self.recent_details;
         (details.folder_times).retain(|path, _| self.recent.contains(path));
         (details.file_times).retain(|path, _| self.recent_files.contains(path));
+        details.pinned.retain(|path| self.recent.contains(path));
         details.aliases.retain(|path, _| {
             self.recent.contains(path)
                 || self.recent_files.contains(path)
@@ -138,6 +168,12 @@ impl State {
         let details = &mut self.recent_details;
         if let Some(name) = details.aliases.remove(from) {
             details.aliases.entry(to.to_path_buf()).or_insert(name);
+        }
+        if details.pinned.contains(&from.to_path_buf()) {
+            details.pinned.retain(|p| p != from);
+            if !details.pinned.iter().any(|p| p == to) {
+                details.pinned.push(to.to_path_buf());
+            }
         }
         if let Some(time) = details.folder_times.remove(from) {
             details.folder_times.entry(to.to_path_buf()).or_insert(time);
@@ -164,7 +200,15 @@ impl State {
                 self.set_recent_alias(Path::new(path), name);
             }
         }
+        let pinned = root.get("recentPinned").and_then(Json::as_array);
+        self.recent_details.pinned = (pinned.into_iter().flatten())
+            .filter_map(Json::as_str)
+            .map(PathBuf::from)
+            .collect();
         self.prune_recent_details();
+        // 手工修改过的文件里置顶的目录可能没排在前面：理顺，保持各自原有的先后。
+        let pins = &self.recent_details.pinned;
+        self.recent.sort_by_key(|path| !pins.contains(path));
     }
 
     /// 把附加状态加入状态文件的字段 `fields`，为空的不加。
@@ -180,6 +224,14 @@ impl State {
         }
         if !details.file_times.is_empty() {
             fields.push(("recentFileOpened", times(&details.file_times)));
+        }
+        if !details.pinned.is_empty() {
+            let pinned = details
+                .pinned
+                .iter()
+                .map(|p| Json::String(key(p)))
+                .collect();
+            fields.push(("recentPinned", Json::Array(pinned)));
         }
         if !details.aliases.is_empty() {
             let name = |(path, name): (&PathBuf, &String)| (key(path), Json::String(name.clone()));

@@ -26,6 +26,13 @@ pub const BADGE_COLORS: usize = 10;
 /// 记住的提交信息的条数上限，与输入框的输入历史相同。
 pub const MAX_COMMIT_MESSAGES: usize = 50;
 
+use plugin_inputs::{PluginProjectInputs, plugin_inputs_json, read_plugin_inputs};
+use plugin_updates::{PluginUpdates, plugin_updates_json, read_plugin_updates};
+use plugins::{
+    PluginApprovals, approved_plugins_json, plugin_sources_json, read_approved_plugins,
+    read_plugin_sources, read_plugin_trees,
+};
+
 impl State {
     /// 把提交过的信息 `message` 记为最新的一条：相同的旧条目移到最前，超过上限时丢掉最旧的。
     pub fn remember_commit_message(&mut self, message: &str) {
@@ -35,6 +42,16 @@ impl State {
         self.commit_messages.retain(|m| m != message);
         self.commit_messages.insert(0, message.to_owned());
         self.commit_messages.truncate(MAX_COMMIT_MESSAGES);
+    }
+
+    /// 把搜索词 `query` 记为最新的一条：相同的旧条目移到最前，超过上限时丢掉最旧的。
+    pub fn remember_search(&mut self, query: &str) {
+        if query.is_empty() {
+            return;
+        }
+        self.search_history.retain(|q| q != query);
+        self.search_history.insert(0, query.to_owned());
+        self.search_history.truncate(MAX_COMMIT_MESSAGES);
     }
 
     /// 语言菜单开头列出的最近使用的语言数（种）：菜单开头的一小组，不必滚动即可看到。
@@ -48,15 +65,44 @@ impl State {
     }
 }
 
+/// 持久保存的语言服务器许可与项目级自动启动例外。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LspState {
+    /// 用户允许自动启动的项目、可执行文件、参数和项目选项摘要（如有）的标识。
+    pub approved: Vec<String>,
+    /// 不再自动启动或询问的项目，不影响正在运行的服务器。
+    pub ignored: Vec<PathBuf>,
+    /// 用户明确停用的项目：停止现有服务器并禁止自动启动，直到用户重新启用。
+    pub disabled: Vec<PathBuf>,
+}
+
+impl LspState {
+    /// 不自动启动或询问的项目，包含已停用的项目。
+    pub fn excluded_roots(&self) -> impl Iterator<Item = &Path> {
+        self.ignored
+            .iter()
+            .chain(&self.disabled)
+            .map(PathBuf::as_path)
+    }
+
+    /// 项目禁止自动启动及启用提示时返回真。
+    #[must_use]
+    pub fn excludes(&self, root: &Path) -> bool {
+        self.excluded_roots().any(|path| path == root)
+    }
+
+    /// 项目被明确停用时返回真。
+    #[must_use]
+    pub fn is_disabled(&self, root: &Path) -> bool {
+        self.disabled.iter().any(|path| path == root)
+    }
+}
+
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
-    /// 用户启用过的语言服务器，每项是项目根目录、可执行文件和参数组成的标识。
-    ///
-    /// 语言服务器可能运行项目中的代码；只有列在这里的服务器才能不经询问自动启动。
-    pub lsp_approved: Vec<String>,
-    /// 已关闭语言服务器启用提示的项目根目录。
-    pub lsp_ignored: Vec<PathBuf>,
+    /// 启动时读取的语言服务器许可。
+    pub lsp: LspState,
     /// 最近打开的目录，最新的在前，不重复。
     pub recent: Vec<PathBuf>,
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
@@ -68,7 +114,9 @@ pub struct State {
     pub places: Vec<(PathBuf, FilePlace)>,
     /// 每个目录上次的现场，最近的在前，每个目录一条，最多 [`MAX_SESSIONS`] 条。
     pub sessions: Vec<Session>,
-    /// 上次退出时开着的目录；退出时没有打开目录则为 `None`，下次启动显示开始页。
+    /// 上次退出时当前窗口没有打开目录：其中的标签，下次启动时恢复；现场的 `folder` 为空。
+    pub standalone: Option<Session>,
+    /// 上次退出时记下的目录；没有可恢复的目录时为 `None`。
     pub last: Option<PathBuf>,
     /// 上次退出时其他窗口开着的目录（`last` 是当前窗口的），下次启动时各开一个窗口；没有
     /// 打开目录的窗口不记录。
@@ -106,14 +154,21 @@ pub struct State {
     /// 提交过的信息，最新的在前，最多 `MAX_COMMIT_MESSAGES` 条。提交信息框里按 `↑` 翻阅，
     /// 提交按钮的菜单里列出最近的几条；所有窗口和仓库共用，下次启动沿用。
     pub commit_messages: Vec<String>,
+    /// 最近使用过的搜索词（最新的在前），查找条与全局搜索共用，重启后保留。
+    pub search_history: Vec<String>,
     /// 提交前检查这次新增的内容里有没有 TODO、FIXME，有时先确认。所有窗口和仓库共用。
     pub commit_check_todo: bool,
     /// 提交前用格式化工具整理要提交的文件。所有窗口和仓库共用。
     pub commit_reformat: bool,
+    /// 提交前用修复工具修复要提交的文件中可自动修复的问题，先于格式化。所有窗口和仓库共用。
+    pub commit_fix: bool,
     /// 提交时附加签署行（`Signed-off-by`）的仓库，元素是仓库的根目录。
     ///
     /// 在提交按钮的菜单中逐个仓库打开；所有窗口共用，下次启动沿用。
     pub sign_off_repos: Vec<PathBuf>,
+    /// 各仓库收藏的 Git 分支：键为仓库根目录，值为 `(是否远程, 分支名)` 列表；所有窗口共用，
+    /// 下次启动沿用。
+    pub favorite_branches: BTreeMap<PathBuf, Vec<(bool, String)>>,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
     pub pdf_thumbnails_hidden: bool,
     /// Markdown 预览左侧的标题列表是否钉住、一直展开；默认只在鼠标停留时展开。所有窗口共用，
@@ -129,6 +184,8 @@ pub struct State {
     pub preview_modes: BTreeMap<String, String>,
     /// 上次关闭的窗口的大小和位置；没有记录时为 `None`。
     pub window: Option<WindowFrame>,
+    /// 上次关闭的独立设置窗口的大小和位置；没有记录时为 `None`。
+    pub settings_window: Option<WindowFrame>,
     /// 上次运行的程序的版本号（如 `0.1.626`）；没有记录时为 `None`。启动时与当前版本比较，
     /// 得知这是否为更新之后的第一次启动。
     pub version: Option<String>,
@@ -154,6 +211,18 @@ pub struct State {
     /// 每项为（所在的目录，原文）：项目设置（`.cache/config.json`）中的命令记在项目的 `.cache`
     /// 目录下，`latexmkrc` 记在它所在的目录下。同意只对这份原文有效，改写后重新询问。
     approved_commands: Vec<(PathBuf, String)>,
+    /// 用户批准的插件版本和权限：已安装的插件按标识保存，开发插件按目录保存。
+    approved_plugins: PluginApprovals,
+    /// 从 Git 安装的插件来源，按插件标识保存。
+    plugin_sources: BTreeMap<String, PluginSource>,
+    /// 从 Git 安装、位于仓库子目录的插件目录在已记录提交中的树对象号，按插件标识保存。
+    plugin_trees: BTreeMap<String, String>,
+    /// 从 Git 安装的插件的更新检查时间和结果。
+    plugin_updates: PluginUpdates,
+    /// 用户是否同意从 GitHub 加载社区插件列表。
+    pub community_plugins_allowed: bool,
+    /// 插件运行时输入的按项目记住值，最近使用的项目在前，最多 [`MAX_PLUGIN_INPUT_PROJECTS`] 项。
+    plugin_inputs: Vec<PluginProjectInputs>,
     /// 用户信任了配置的 Git 仓库（根目录）和当时配置的指纹，最近的在前，最多
     /// [`MAX_TOOL_CHOICES`] 项。
     ///
@@ -219,6 +288,8 @@ pub struct Session {
     pub terminal: Option<TerminalSession>,
     /// 选中的运行配置的名字。
     pub run: Option<String>,
+    /// 选中的运行配置所属的附加目录；在打开的目录中时为 `None`。
+    pub run_folder: Option<PathBuf>,
     /// 用户为这组目录选择的 Python 解释器（可执行文件）；`None` 时按项目自动选择。
     pub python: Option<PathBuf>,
     /// 附加的目录，按添加的顺序。
@@ -229,6 +300,8 @@ pub struct Session {
     pub project: Option<PathBuf>,
     /// 打开着的标签中用户设为只读的文件。
     pub readonly: Vec<PathBuf>,
+    /// 打开着的标签中固定的文件。
+    pub pinned: Vec<PathBuf>,
     /// 打开着的标签中用户选择了语言的文件，及所选语言的 id。
     pub languages: Vec<(PathBuf, String)>,
     /// 打开着的标签中用户经「通过编码重新打开」选择了编码的文件，及所选编码的名字。
@@ -237,17 +310,23 @@ pub struct Session {
     pub readonly_all: bool,
     /// 侧栏是否收起；没有记录过的目录为 `false`，打开时显示文件树。
     pub sidebar_hidden: bool,
+    /// 左侧文件树下方的大纲是否展开；没有记录过的目录为 `false`。
+    pub outline_open: bool,
+    /// 左侧大纲展开时的高度（逻辑像素）；0 表示默认值。
+    pub outline_height: f32,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。
     pub window: Option<WindowFrame>,
     /// 编辑区拆分成的窗格；没有拆分时为 `None`。
     pub panes: Option<SessionPanes>,
     /// 用户对仓库列表的改动：手动添加、从列表中移除的仓库。
     pub repositories: SessionRepositories,
+    /// 辅助栏；没有辅助标签时为 `None`。
+    pub aux: Option<AuxSession>,
 }
 
 /// 现场里的终端面板：各标签的工作目录（按标签栏中的顺序）、正在看的标签、面板开着没有、大小。
 ///
-/// 只恢复标签和目录，里面的程序不恢复。
+/// 恢复标签、目录和最近的输出，里面的程序不恢复。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TerminalSession {
     /// 各标签的工作目录；空路径表示打开的目录。
@@ -257,6 +336,9 @@ pub struct TerminalSession {
     /// 各标签从菜单选的 shell 的启动命令，和 `tabs` 一一对应；空的是默认 shell，比 `tabs` 短时
     /// 后面的都是默认 shell。
     pub shells: Vec<String>,
+    /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
+    /// 保存，比 `tabs` 短时后面的都没有。
+    pub outputs: Vec<String>,
     /// 正在看的标签在 `tabs` 中的下标（从 0 起）。
     pub active: usize,
     /// 面板是否展开。
@@ -265,6 +347,8 @@ pub struct TerminalSession {
     pub height: f32,
     /// 面板在编辑区右边时的宽度（逻辑像素），0 表示默认值。
     pub width: f32,
+    /// 终端标签排在右侧时竖向列表的宽度（逻辑像素），0 表示默认值。
+    pub list_width: f32,
     /// 面板是否最大化（铺满编辑区）。
     pub maximized: bool,
     /// 另一侧面板的展开状态。
@@ -358,183 +442,7 @@ impl State {
             }
         }
 
-        let earlier = std::cell::RefCell::new(Vec::new());
-        // 已保存的文件写成路径字符串，未保存过的新文件写成 `{"untitled": 备份文件名}`。
-        let tab = |value: &Json| -> Option<Tab> {
-            if let Some(path) = value.as_str() {
-                return (!path.is_empty()).then(|| Tab::File(PathBuf::from(path)));
-            }
-            let name = value.as_object()?.get("untitled")?.as_str()?;
-            (!name.is_empty()).then(|| Tab::Untitled(name.to_owned()))
-        };
-        let session = |value: &Json| -> Option<Session> {
-            let s = value.as_object()?;
-            let folder = PathBuf::from(s.get("folder")?.as_str().filter(|f| !f.is_empty())?);
-            let tabs: Vec<Tab> = s
-                .get("files")
-                .and_then(Json::as_array)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(tab)
-                .collect();
-            let active = s
-                .get("active")
-                .and_then(Json::as_number)
-                .filter(|n| *n >= 0.0 && n.fract() == 0.0)
-                .map(|n| n as usize)
-                .filter(|&i| i < tabs.len());
-            let bookmarks = s
-                .get("bookmarks")
-                .and_then(Json::as_object)
-                .map(|files| {
-                    files
-                        .iter()
-                        .filter(|(path, _)| !path.is_empty())
-                        .map(|(path, lines)| {
-                            let lines = lines
-                                .as_array()
-                                .unwrap_or_default()
-                                .iter()
-                                .filter_map(Json::as_number)
-                                .filter(|n| *n >= 0.0 && n.fract() == 0.0)
-                                .map(|n| n as usize)
-                                .collect();
-                            (PathBuf::from(path), lines)
-                        })
-                        .filter(|(_, lines): &(PathBuf, Vec<usize>)| !lines.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let folds = s
-                .get("folds")
-                .and_then(Json::as_object)
-                .map(|files| {
-                    let line = |n: &Json| {
-                        let n = n.as_number().filter(|n| *n >= 0.0 && n.fract() == 0.0)?;
-                        Some(n as usize)
-                    };
-                    let block = |pair: &Json| match pair.as_array()? {
-                        [start, end] => Some((line(start)?, line(end)?)),
-                        _ => None,
-                    };
-                    files
-                        .iter()
-                        .filter(|(path, _)| !path.is_empty())
-                        .map(|(path, blocks)| {
-                            let blocks = blocks.as_array().unwrap_or_default();
-                            let blocks = blocks.iter().filter_map(block);
-                            (PathBuf::from(path), blocks.filter(|(s, e)| s < e).collect())
-                        })
-                        .filter(|(_, blocks): &(PathBuf, Vec<(usize, usize)>)| !blocks.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let outline = s
-                .get("outline")
-                .and_then(Json::as_object)
-                .map(|files| {
-                    files
-                        .iter()
-                        .filter(|(path, _)| !path.is_empty())
-                        .map(|(path, symbols)| {
-                            let symbols = symbols
-                                .as_array()
-                                .unwrap_or_default()
-                                .iter()
-                                .filter_map(Json::as_str)
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_owned)
-                                .collect();
-                            (PathBuf::from(path), symbols)
-                        })
-                        .filter(|(_, symbols): &(PathBuf, Vec<String>)| !symbols.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            // 早先各目录的现场里记的阅读位置：并入 `places`。
-            for key in ["pdfPlaces", "bookPlaces"] {
-                earlier.borrow_mut().extend(read_views(s.get(key)));
-            }
-            let terminal = s.get("terminal").and_then(Json::as_object).and_then(|t| {
-                let number = |key| {
-                    t.get(key)
-                        .and_then(Json::as_number)
-                        .filter(|n| n.is_finite() && *n >= 0.0)
-                };
-                let tabs: Vec<PathBuf> = t
-                    .get("tabs")?
-                    .as_array()?
-                    .iter()
-                    .filter_map(Json::as_str)
-                    .map(PathBuf::from)
-                    .collect();
-                let shells = t.get("shells").and_then(Json::as_array).map(|shells| {
-                    let shells = shells.iter().map(|s| s.as_str().unwrap_or_default());
-                    shells.map(str::to_owned).collect()
-                });
-                let names = t.get("names").and_then(Json::as_array).map(|names| {
-                    let names = names.iter().map(|n| n.as_str().unwrap_or_default());
-                    names.map(str::to_owned).collect()
-                });
-                let groups = read_terminal_groups(t, tabs.len());
-                (!tabs.is_empty()).then(|| TerminalSession {
-                    active: number("active").map_or(0, |n| (n as usize).min(tabs.len() - 1)),
-                    tabs,
-                    names: names.unwrap_or_default(),
-                    shells: shells.unwrap_or_default(),
-                    open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
-                    height: number("height").unwrap_or(0.0) as f32,
-                    width: number("width").unwrap_or(0.0) as f32,
-                    maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
-                    other_open: t.get("otherOpen").and_then(Json::as_bool).unwrap_or(false),
-                    other_maximized: t
-                        .get("otherMaximized")
-                        .and_then(Json::as_bool)
-                        .unwrap_or(false),
-                    right: t.get("right").and_then(Json::as_bool),
-                    groups,
-                })
-            });
-            let folders = (s
-                .get("folders")
-                .and_then(Json::as_array)
-                .into_iter()
-                .flatten())
-            .filter_map(Json::as_str)
-            .map(PathBuf::from)
-            .collect();
-            let readonly = (s
-                .get("readOnly")
-                .and_then(Json::as_array)
-                .into_iter()
-                .flatten())
-            .filter_map(Json::as_str)
-            .map(PathBuf::from)
-            .collect();
-            Some(Session {
-                folder,
-                tabs,
-                active,
-                bookmarks,
-                outline,
-                folds,
-                terminal,
-                run: s.get("run").and_then(Json::as_str).map(str::to_owned),
-                python: s.get("python").and_then(Json::as_str).map(PathBuf::from),
-                folders,
-                readonly,
-                languages: read_chosen(s, "languages"),
-                encodings: read_chosen(s, "encodings"),
-                readonly_all: s.get("readOnlyAll").and_then(Json::as_bool) == Some(true),
-                name: s.get("name").and_then(Json::as_str).map(str::to_owned),
-                project: s.get("project").and_then(Json::as_str).map(PathBuf::from),
-                sidebar_hidden: (s.get("sidebarHidden").and_then(Json::as_bool)).unwrap_or(false),
-                window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
-                panes: s.get("panes").and_then(read_panes),
-                repositories: read_repositories(s),
-            })
-        };
-
+        let mut earlier = Vec::new();
         let badges = root
             .get("badges")
             .and_then(Json::as_object)
@@ -576,6 +484,12 @@ impl State {
             .take(MAX_TOOL_CHOICES)
             .collect();
 
+        let approved_plugins = read_approved_plugins(root);
+        let plugin_sources = read_plugin_sources(root);
+        let plugin_trees = read_plugin_trees(root, &plugin_sources);
+        let plugin_updates = read_plugin_updates(root);
+        let plugin_inputs = read_plugin_inputs(root);
+
         // 指纹是 64 位，存成十六进制字符串：JSON 的数字按 f64 读，精度不够，装不下。
         let trusted_repos = root
             .get("trustedRepos")
@@ -613,6 +527,15 @@ impl State {
             badges,
             tool_choices,
             approved_commands,
+            approved_plugins,
+            plugin_sources,
+            plugin_trees,
+            plugin_updates,
+            community_plugins_allowed: root
+                .get("communityPluginsAllowed")
+                .and_then(Json::as_bool)
+                .unwrap_or(false),
+            plugin_inputs,
             trusted_repos,
             remote_keys,
             vim_marks,
@@ -620,7 +543,7 @@ impl State {
             vim_searches,
             ..State::default()
         };
-        state.lsp_approved = root
+        state.lsp.approved = root
             .get("lspApproved")
             .and_then(Json::as_array)
             .unwrap_or_default()
@@ -628,20 +551,29 @@ impl State {
             .filter_map(Json::as_str)
             .map(str::to_owned)
             .collect();
-        state.lsp_ignored = root
-            .get("lspIgnored")
-            .and_then(Json::as_array)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(Json::as_str)
-            .map(PathBuf::from)
-            .collect();
-        for s in root
-            .get("sessions")
-            .and_then(Json::as_array)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(session)
+        let project_paths = |key| {
+            root.get(key)
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Json::as_str)
+                .map(PathBuf::from)
+                .collect()
+        };
+        state.lsp.ignored = project_paths("lspIgnored");
+        state.lsp.disabled = project_paths("lspDisabled");
+        // 目录的现场：没有记目录的不认。
+        let folder_session = |value: &Json, earlier: &mut Vec<_>| {
+            let folder = value.get("folder")?.as_str().filter(|f| !f.is_empty())?;
+            read_session(value, PathBuf::from(folder), earlier)
+        };
+        state.standalone = root
+            .get("standalone")
+            .and_then(|value| read_session(value, PathBuf::new(), &mut earlier))
+            .filter(|session| !session.tabs.is_empty());
+        let sessions = root.get("sessions").and_then(Json::as_array);
+        for s in (sessions.unwrap_or_default().iter())
+            .filter_map(|value| folder_session(value, &mut earlier))
         {
             if !state.sessions.iter().any(|old| old.folder == s.folder)
                 && state.sessions.len() < MAX_SESSIONS
@@ -682,8 +614,17 @@ impl State {
             .take(MAX_COMMIT_MESSAGES)
             .map(str::to_owned)
             .collect();
+        state.search_history = (root.get("searchHistory").and_then(Json::as_array))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_str)
+            .filter(|q| !q.is_empty())
+            .take(MAX_COMMIT_MESSAGES)
+            .map(str::to_owned)
+            .collect();
         state.commit_check_todo = root.get("commitCheckTodo").and_then(Json::as_bool) == Some(true);
         state.commit_reformat = root.get("commitReformat").and_then(Json::as_bool) == Some(true);
+        state.commit_fix = root.get("commitFix").and_then(Json::as_bool) == Some(true);
         state.pdf_thumbnails_hidden = root
             .get("pdfThumbnailsHidden")
             .and_then(Json::as_bool)
@@ -710,6 +651,10 @@ impl State {
             .get("window")
             .and_then(Json::as_object)
             .and_then(window_frame);
+        state.settings_window = root
+            .get("settingsWindow")
+            .and_then(Json::as_object)
+            .and_then(window_frame);
         state.setup_pending = root.get("setupPending").and_then(Json::as_bool) == Some(true);
         state.version = root
             .get("version")
@@ -727,9 +672,11 @@ impl State {
                 state.sign_off_repos.push(path);
             }
         }
+        state.favorite_branches = favorite_branches(root.get("favoriteBranches"));
 
         // 旧格式只记单个 `session`，即上次退出时的目录。
-        if let Some(old) = root.get("session").and_then(session)
+        if let Some(old) =
+            (root.get("session")).and_then(|value| folder_session(value, &mut earlier))
             && state.sessions.is_empty()
         {
             state.last = Some(old.folder.clone());
@@ -738,7 +685,7 @@ impl State {
 
         // 早先记在现场里的阅读位置排在后面：已有记录的文件以新的为准。
         state.places = read_file_places(root.get("places"));
-        for (path, view) in earlier.take() {
+        for (path, view) in earlier {
             let known = state.places.iter().any(|(file, _)| *file == path);
             if !known && state.places.len() < MAX_PLACES {
                 let view = Some(view);
@@ -754,6 +701,14 @@ impl State {
     /// 返回上次退出时开着的目录的现场，启动时据此恢复；没有时返回 `None`。
     pub fn last_session(&self) -> Option<&Session> {
         self.session_for(self.last.as_deref()?)
+    }
+
+    /// 返回各现场中终端最近输出的保存文件名，不在其中的文件已经没有用处。
+    pub fn terminal_outputs(&self) -> impl Iterator<Item = &str> {
+        (self.sessions.iter().chain(&self.standalone))
+            .filter_map(|session| session.terminal.as_ref())
+            .flat_map(|terminal| terminal.outputs.iter().map(String::as_str))
+            .filter(|name| !name.is_empty())
     }
 
     /// 返回目录 `folder` 上次的现场；没有记录时返回 `None`。
@@ -799,11 +754,12 @@ impl State {
             Json::Array(self.recent.iter().map(path).collect()),
         )];
 
-        if !self.lsp_approved.is_empty() {
+        if !self.lsp.approved.is_empty() {
             fields.push((
                 "lspApproved",
                 Json::Array(
-                    self.lsp_approved
+                    self.lsp
+                        .approved
                         .iter()
                         .cloned()
                         .map(Json::String)
@@ -811,11 +767,13 @@ impl State {
                 ),
             ));
         }
-        if !self.lsp_ignored.is_empty() {
-            fields.push((
-                "lspIgnored",
-                Json::Array(self.lsp_ignored.iter().map(path).collect()),
-            ));
+        for (key, roots) in [
+            ("lspIgnored", &self.lsp.ignored),
+            ("lspDisabled", &self.lsp.disabled),
+        ] {
+            if !roots.is_empty() {
+                fields.push((key, Json::Array(roots.iter().map(path).collect())));
+            }
         }
         if !self.recent_files.is_empty() {
             let files = self.recent_files.iter().map(path).collect();
@@ -847,6 +805,24 @@ impl State {
                 Json::Array(self.sign_off_repos.iter().map(path).collect()),
             ));
         }
+        if !self.favorite_branches.is_empty() {
+            let repos: BTreeMap<String, Json> = (self.favorite_branches.iter())
+                .filter(|(_, items)| !items.is_empty())
+                .map(|(repo, items)| {
+                    let entries = items
+                        .iter()
+                        .map(|(remote, name)| {
+                            let prefix = if *remote { "remote:" } else { "local:" };
+                            Json::String(format!("{prefix}{name}"))
+                        })
+                        .collect();
+                    (repo.to_string_lossy().into_owned(), Json::Array(entries))
+                })
+                .collect();
+            if !repos.is_empty() {
+                fields.push(("favoriteBranches", Json::Object(repos)));
+            }
+        }
         if let Some(all) = self.commit_all_repositories {
             fields.push(("commitAllRepositories", Json::Bool(all)));
         }
@@ -873,11 +849,18 @@ impl State {
             let messages = self.commit_messages.iter().map(|m| Json::String(m.clone()));
             fields.push(("commitMessages", Json::Array(messages.collect())));
         }
+        if !self.search_history.is_empty() {
+            let queries = self.search_history.iter().map(|q| Json::String(q.clone()));
+            fields.push(("searchHistory", Json::Array(queries.collect())));
+        }
         if self.commit_check_todo {
             fields.push(("commitCheckTodo", Json::Bool(true)));
         }
         if self.commit_reformat {
             fields.push(("commitReformat", Json::Bool(true)));
+        }
+        if self.commit_fix {
+            fields.push(("commitFix", Json::Bool(true)));
         }
         if self.pdf_thumbnails_hidden {
             fields.push(("pdfThumbnailsHidden", Json::Bool(true)));
@@ -912,6 +895,9 @@ impl State {
         if let Some(frame) = &self.window {
             fields.push(("window", window_json(frame)));
         }
+        if let Some(frame) = &self.settings_window {
+            fields.push(("settingsWindow", window_json(frame)));
+        }
 
         let badges = self.badges.iter().map(|(folder, color)| {
             let folder = folder.to_string_lossy().into_owned();
@@ -921,6 +907,9 @@ impl State {
 
         let sessions = self.sessions.iter().map(session::session_json);
         fields.push(("sessions", Json::Array(sessions.collect())));
+        if let Some(standalone) = &self.standalone {
+            fields.push(("standalone", session::session_json(standalone)));
+        }
 
         if !self.remote_keys.is_empty() {
             let keys = (self.remote_keys.iter())
@@ -941,6 +930,19 @@ impl State {
                 ])
             });
             fields.push(("approvedCommands", Json::Array(commands.collect())));
+        }
+        fields.extend(approved_plugins_json(&self.approved_plugins));
+        if let Some(sources) = plugin_sources_json(&self.plugin_sources, &self.plugin_trees) {
+            fields.push(("pluginSources", sources));
+        }
+        if let Some(updates) = plugin_updates_json(&self.plugin_updates) {
+            fields.push(("pluginUpdates", updates));
+        }
+        if self.community_plugins_allowed {
+            fields.push(("communityPluginsAllowed", Json::Bool(true)));
+        }
+        if let Some(inputs) = plugin_inputs_json(&self.plugin_inputs) {
+            fields.push(("pluginInputs", inputs));
         }
         if !self.trusted_repos.is_empty() {
             let repos = self.trusted_repos.iter().map(|(folder, fingerprint)| {
@@ -1019,8 +1021,12 @@ impl State {
     ///
     /// 首次进入最近列表的目录会被分配一个徽章颜色。
     pub fn remember(&mut self, folder: &Path) {
-        self.recent.retain(|p| p != folder);
-        self.recent.insert(0, folder.to_path_buf());
+        // 置顶的目录留在原处，其余的排在置顶的目录之后。
+        if !self.recent_pinned(folder) {
+            self.recent.retain(|p| p != folder);
+            self.recent
+                .insert(self.pinned_count(), folder.to_path_buf());
+        }
         self.recent.truncate(MAX_RECENT);
         self.prune_recent_details();
         self.assign_badges();
@@ -1103,7 +1109,7 @@ impl State {
     /// 记录用户同意运行 `folder` 名下内容为 `command` 的那一项，取代它此前同意过的内容：
     /// 用于一个键只对应一项的情形（运行配置按名字各记一项）。
     pub fn approve_command_only(&mut self, folder: &Path, command: &str) {
-        self.approved_commands.retain(|(p, _)| p != folder);
+        self.approved_commands.retain(|(path, _)| path != folder);
         self.approve_command(folder, command);
     }
 
@@ -1113,6 +1119,21 @@ impl State {
             .iter()
             .find(|(p, _)| p == root)
             .map(|&(_, fingerprint)| fingerprint)
+    }
+
+    /// 返回所有已信任的 Git 仓库（路径与配置指纹），最近信任的在前。
+    pub fn trusted_repos(&self) -> &[(PathBuf, u64)] {
+        &self.trusted_repos
+    }
+
+    /// 撤销对 Git 仓库 `root` 的信任。
+    pub fn untrust_repo(&mut self, root: &Path) {
+        self.trusted_repos.retain(|(p, _)| p != root);
+    }
+
+    /// 清除全部已信任的 Git 仓库。
+    pub fn clear_trusted_repos(&mut self) {
+        self.trusted_repos.clear();
     }
 
     /// 记下用户信任了指纹为 `fingerprint` 的 Git 仓库 `root` 配置，移到最前面。
@@ -1209,6 +1230,11 @@ pub fn state_path() -> Option<PathBuf> {
     Some(dir.join("state.json"))
 }
 
+/// 返回保存终端最近输出的目录：状态文件 `state` 旁的 `terminals`。
+pub fn terminal_outputs_dir(state: &Path) -> Option<PathBuf> {
+    Some(state.parent()?.join("terminals"))
+}
+
 /// 返回用户目录中存放状态文件的目录，不考虑便携版；无法确定用户目录时返回 `None`。
 pub(crate) fn user_state_dir() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
@@ -1221,8 +1247,7 @@ pub(crate) fn user_state_dir() -> Option<PathBuf> {
             .or_else(home)
             .map(|dir| dir.join("vinc"))
     } else {
-        std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
+        crate::files::xdg_dir("XDG_STATE_HOME")
             .or_else(|| home().map(|home| home.join(".local").join("state")))
             .map(|dir| dir.join("vinc"))
     }
@@ -1429,10 +1454,42 @@ fn window_json(frame: &WindowFrame) -> Json {
     Json::object(window)
 }
 
-/// 从 `state.json` 的 `window` 一节读出窗口的大小和位置；缺项或者数值不合理时为 `None`。
+/// 读取 `favoriteBranches`：每个仓库根目录对应一个字符串数组（`"local:<name>"` 或 `"remote:<name>"`）。
+fn favorite_branches(json: Option<&Json>) -> BTreeMap<PathBuf, Vec<(bool, String)>> {
+    let Some(Json::Object(repos)) = json else {
+        return BTreeMap::new();
+    };
+    repos
+        .iter()
+        .filter_map(|(repo, value)| {
+            let items = value.as_array()?;
+            let mut entries = Vec::new();
+            for item in items {
+                let Some(text) = item.as_str() else {
+                    continue;
+                };
+                let parsed = if let Some(name) = text.strip_prefix("remote:") {
+                    Some((true, name))
+                } else {
+                    text.strip_prefix("local:").map(|name| (false, name))
+                };
+                if let Some((remote, name)) = parsed
+                    && !name.is_empty()
+                {
+                    let key = (remote, name.to_owned());
+                    if !entries.contains(&key) {
+                        entries.push(key);
+                    }
+                }
+            }
+            (!repo.is_empty() && !entries.is_empty()).then(|| (PathBuf::from(repo), entries))
+        })
+        .collect()
+}
+
 /// 读取 `previewMode`：对象按种类取各自的方式，字符串用于全部种类。
 fn preview_modes(json: Option<&Json>) -> BTreeMap<String, String> {
-    const KINDS: [&str; 3] = ["markdown", "svg", "table"];
+    const KINDS: [&str; 5] = ["markdown", "svg", "table", "latex", "mermaid"];
     let valid = |mode: &&str| matches!(*mode, "split" | "preview");
     match json {
         Some(Json::Object(modes)) => (modes.iter())
@@ -1463,21 +1520,29 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
     })
 }
 
+mod aux_layout;
 mod chosen;
 mod places;
+mod plugin_inputs;
+mod plugin_updates;
+mod plugins;
 mod recent;
 mod rename;
 mod repositories;
 mod session;
 mod terminal;
 pub mod writer;
-use chosen::read_chosen;
+pub use aux_layout::{AuxKind, AuxPanel, AuxSearch, AuxSession};
 pub use places::{FilePlace, MAX_PLACES};
-use places::{read_file_places, read_views, write_file_places};
+use places::{read_file_places, write_file_places};
+pub use plugin_inputs::MAX_PLUGIN_INPUT_PROJECTS;
+pub use plugin_updates::PluginUpdate;
+pub use plugins::{ApprovalKey, PluginSource};
 pub use repositories::SessionRepositories;
-use repositories::{read_repositories, repositories_json};
+use repositories::repositories_json;
+use session::read_session;
+use terminal::terminal_groups_json;
 pub use terminal::{TerminalEditor, TerminalGroup};
-use terminal::{read_terminal_groups, terminal_groups_json};
 
 #[cfg(test)]
 mod tests;

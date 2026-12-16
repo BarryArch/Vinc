@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use winc_editor::panes::PaneId;
-use winc_syntax::Token;
+use winc_syntax::{Token, TokenContext};
 
 use super::*;
 use raster::{Geometry, Raster};
@@ -56,27 +56,18 @@ impl MinimapCache {
     }
 
     /// 按缩放比例 `scale` 和当前配色准备字形的栅格化；两者之一改变时重建，并丢弃各窗格的行位图。
-    fn prepare(&mut self, app: &App, scale: f32) {
+    fn prepare(&mut self, palette: &Arc<Palette>, config: &winc_config::Config, scale: f32) {
         if self.scale != scale
             || self
                 .palette
                 .as_ref()
-                .is_none_or(|palette| !Arc::ptr_eq(palette, &app.palette))
+                .is_none_or(|old| !Arc::ptr_eq(old, palette))
         {
             self.scale = scale;
-            self.palette = Some(Arc::clone(&app.palette));
-            self.raster = Raster::new(
-                scale,
-                app.palette.frame_bg,
-                &crate::app::font_set(&app.config),
-            );
+            self.palette = Some(Arc::clone(palette));
+            self.raster = Raster::new(scale, palette.frame_bg, &crate::app::font_set(config));
             self.panes.clear();
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn prepared_rows(&self, pane: PaneId) -> Option<usize> {
-        self.panes.get(&pane).map(|rows| rows.prepared)
     }
 }
 
@@ -87,6 +78,8 @@ struct MinimapRows {
     revision: u64,
     line_count: usize,
     rows: HashMap<usize, CachedRow>,
+    /// 按整行断开的超长行按（行号，段号）缓存的可见段位图，避免滚动和重绘时退化为逐字绘制。
+    window_parts: HashMap<(usize, usize), RowInk>,
     pixels: Vec<u8>,
     last_bitmap: Option<(Vec<MinimapGlyph>, Rc<[u8]>)>,
     #[cfg(test)]
@@ -100,8 +93,11 @@ struct RowsKey {
     columns: usize,
     tab_width: usize,
     language: &'static str,
+    delimiter: Option<char>,
     /// 自动换行的（断行宽度，Tab 宽度）：改变时各行的分段随之改变。
     wrap: Option<(usize, usize)>,
+    /// 后台断行是否仍在进行：完成后各行段数会更新，自动清空缓存。
+    wrap_pending: bool,
     geometry: Geometry,
 }
 
@@ -113,6 +109,7 @@ impl MinimapRows {
         if self.key.as_ref() != Some(&key) {
             self.key = Some(key);
             self.rows.clear();
+            self.window_parts.clear();
             self.last_bitmap = None;
         } else if self.revision != doc.revision {
             let start = doc.unchanged_lines_since(self.revision);
@@ -120,22 +117,25 @@ impl MinimapRows {
                 .text()
                 .rope()
                 .filter(|_| self.line_count == line_count)
-                .zip(doc.byte_edit_since(self.revision))
+                .zip(doc.byte_span_since(self.revision))
                 .map_or(usize::MAX, |(rope, edit)| {
                     rope.byte_to_line(edit.new.end.min(rope.len_bytes()))
                 });
             // 行号未改变的行可以复用。后续的词法状态在逐行绘制时另行核对。
             self.rows.retain(|&line, _| line < start || line > end);
+            // 编辑可能改变后续超长行行首的词法上下文，直接清空按段缓存即可。
+            self.window_parts.clear();
         }
         self.revision = doc.revision;
         self.line_count = line_count;
     }
 }
 
-/// 缓存的一行：行首与下一行行首的高亮状态，以及各显示行（自动换行时的各段）的绘制内容。
+/// 一行的着色范围及各显示段的绘制内容。
 struct CachedRow {
-    state: LineState,
-    next: LineState,
+    revision: u64,
+    context: Option<TokenContext>,
+    tokens: Box<[Token]>,
     parts: Vec<RowInk>,
 }
 
@@ -159,7 +159,7 @@ struct MinimapGlyph {
 ///
 /// 远大于缩略图通常可同时显示的行数，连续滚动时不会反复清空。
 const ROWS_MAX: usize = 4096;
-/// 每个窗格的行位图占用的字节数上限（4 MiB），超出时只保留当前显示的行，但至少保留可见范围。
+/// 每个窗格的位图和着色范围共用 4 MiB，超出时只保留当前显示的行。
 ///
 /// 一行位图是缩略图宽度乘行高的 RGBA 像素，2 倍缩放下约 2 KiB；4 MiB 约容纳两千行，远多于
 /// 缩略图一次显示的行数，又不随缩放比例或缩略图宽度增大而无限增长。
@@ -179,9 +179,15 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     let (first, slider, active) = app.minimap_view();
     let row_height = app.layout.minimap_row_height;
     let shown = app.layout.minimap_visible_rows();
-    let doc = &app.editor.documents[index];
+    let doc = &mut app.editor.documents[index];
     let tab_width = doc.tab_width(app.editor.tab_width).max(1);
     let segments = doc.folds().segments(first, shown, doc.text().line_count());
+    let delimiter = doc.delimiter();
+    if delimiter.is_none()
+        && let (Some(start), Some(end)) = (segments.first(), segments.last())
+    {
+        app.caches.highlight_pending |= !doc.prepare_highlight_range(start.start..end.end);
+    }
     let language = doc.highlighter.language();
 
     let color = p.text.alpha(if active { 0.16 } else { 0.08 });
@@ -209,14 +215,10 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
         area.intersect(Rect::new(area.x, top, area.w, height))
     };
     let columns = ((area.w - PAD) / COLUMN_WIDTH) as usize;
-    // 大文件不换行时每行只读取可见列附近的字节。
-    // 缩略图同时显示数百行，在每行约 1 MB 的文件中按 `MAX_LINE_BYTES` 读取，实测约占一帧的
-    // 七成（约 15 ms）。普通文档仍读取 `MAX_LINE_BYTES`，使高亮状态的顺推与编辑区一致。
-    let cap = if doc.is_large() && !doc.is_wrapping() {
-        (columns + 1) * 4
-    } else {
-        MAX_LINE_BYTES
-    };
+    // 大文件未折行的行只读取缩略图可见列附近的字节（约 160 B），避免后台断行未完成期间
+    // 每帧把数百条超长行各读 64 KiB 进主线程。
+    let short_cap = (columns + 1) * 4;
+    let large = doc.is_large();
     let (mut chars, mut tokens) = (Vec::new(), Vec::new());
     let text_x = area.x + PAD;
     let draw = |frame: &mut Frame<'_>, y: f32, glyphs: &[MinimapGlyph]| {
@@ -238,7 +240,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     };
 
     let cache = &mut *app.caches.minimap.borrow_mut();
-    cache.prepare(app, scale);
+    cache.prepare(&app.palette, &app.config, scale);
     let mut raster = cache.raster.as_mut();
     let rows = cache.panes.entry(app.editor.panes.focused).or_default();
     let image_x = (area.x * scale).floor();
@@ -255,17 +257,30 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             columns,
             tab_width,
             language: language.id,
+            delimiter,
             wrap: doc.wrap_width(),
+            wrap_pending: doc.wrap_pending(),
             geometry,
         },
     );
-    // 后台断行完成前各行的分段还会改变：这期间的行只绘制，不缓存。
-    let keep = !doc.wrap_pending();
     let row_bytes = geometry.width * geometry.height * 4;
     let max_rows = (BITMAP_BYTES / row_bytes).min(ROWS_MAX).max(shown);
-    if rows.rows.values().map(|row| row.parts.len()).sum::<usize>() > max_rows {
+    let (parts, token_bytes) =
+        rows.rows
+            .values()
+            .fold((rows.window_parts.len(), 0), |(parts, bytes), row| {
+                (
+                    parts + row.parts.len(),
+                    bytes + std::mem::size_of_val(row.tokens.as_ref()),
+                )
+            });
+    if parts > max_rows || parts * row_bytes + token_bytes > BITMAP_BYTES.max(shown * row_bytes) {
         rows.rows
             .retain(|line, _| segments.iter().any(|range| range.contains(line)));
+        rows.window_parts.retain(|&(line, part), _| {
+            segments.iter().any(|range| range.contains(&line))
+                && (first..first + shown).contains(&(doc.row_of(line) + part))
+        });
     }
     if raster.is_some() {
         rows.pixels.resize(row_bytes * shown, 0);
@@ -294,44 +309,131 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     };
 
     for range in &segments {
-        let mut state = LineState::Normal;
         for line in range.clone() {
             let top = doc.row_of(line);
             if row_y(top) >= area.bottom() {
                 break;
             }
-            // 不额外推算高亮：已推算出的行首状态直接采用，其余的行由上一行顺推。
-            state = doc.known_highlight_state(line).unwrap_or(state);
-            if let Some(row) = rows.rows.get(&line).filter(|row| row.state == state) {
+            let mut context = doc.highlighter.token_context(line);
+            let row = rows.rows.get_mut(&line);
+            if let Some(row) = row.as_ref()
+                && row.revision == doc.revision
+                && (delimiter.is_some()
+                    || row.context.is_some() && context.is_none_or(|now| row.context == Some(now)))
+            {
                 paint(frame, &mut rows.pixels, &row.parts, top);
-                state = row.next;
                 continue;
             }
-            let content = doc.text().line_prefix(line, cap);
-            let content = content.slice();
-            chars.clear();
-            chars.extend(content.chars().take(MAX_LINE_CHARS + 1));
-            // 超过 `MAX_LINE_CHARS` 个字符或没有读到行尾（见 `cap`）的行不改变下一行开头的状态。
-            let long = chars.len() > MAX_LINE_CHARS || content.len_bytes() + 3 >= cap;
-            let wrapped = doc.rows_of(line) > 1;
-            // 不断开的长行只需着色缩略图显示的列。
-            chars.truncate(if long && !wrapped {
-                columns
-            } else {
-                MAX_LINE_CHARS
+            let row_count = doc.rows_of(line);
+            let wrapped = row_count > 1;
+            let visible_range = wrapped.then(|| {
+                (
+                    first.saturating_sub(top).min(row_count - 1),
+                    (first + shown).saturating_sub(top).min(row_count),
+                )
             });
-            let next = app.highlight_cached(doc, line, language, &chars, state, &mut tokens);
-            let next = if long { state } else { next };
-            // 按整行断开的长行只取缩略图范围内的行内窗口，不缓存；着色只覆盖前
-            // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
-            let window = (wrapped && long)
-                .then(|| {
-                    let count = doc.rows_of(line);
-                    let from = first.saturating_sub(top).min(count - 1);
-                    let to = (first + shown).saturating_sub(top).min(count);
-                    doc.line_window(line, from..to)
-                })
-                .flatten();
+            let mut window_range = visible_range;
+            if let Some((from, to)) = visible_range
+                && !rows.window_parts.is_empty()
+            {
+                let mut miss: Option<(usize, usize)> = None;
+                for part in from..to {
+                    if let Some(ink) = rows.window_parts.get(&(line, part)) {
+                        paint(
+                            frame,
+                            &mut rows.pixels,
+                            std::slice::from_ref(ink),
+                            top + part,
+                        );
+                    } else {
+                        miss = Some(match miss {
+                            Some((lo, _)) => (lo, part + 1),
+                            None => (part, part + 1),
+                        });
+                    }
+                }
+                if from < to && miss.is_none() {
+                    continue;
+                }
+                if miss.is_some() {
+                    window_range = miss;
+                }
+            }
+            let load_known = |doc: &mut winc_editor::Document,
+                              context: &mut Option<TokenContext>,
+                              tokens: &mut Vec<Token>| {
+                if context.is_none() {
+                    doc.prepare_highlight(line);
+                    *context = doc.highlighter.token_context(line);
+                }
+                doc.highlighter.known_tokens(line, tokens);
+            };
+            // 有行内断点索引的超长折行直接按缺失的可见段取窗口，跳过行首预读。
+            let fast_window = if delimiter.is_none()
+                && doc.has_long_rows(line)
+                && let Some((from, to)) = window_range
+            {
+                doc.line_window(line, from..to)
+            } else {
+                None
+            };
+            let window = if let Some(w) = fast_window {
+                tokens.clear();
+                if w.col < MAX_LINE_CHARS {
+                    load_known(doc, &mut context, &mut tokens);
+                }
+                Some(w)
+            } else {
+                let cap = if large && !wrapped {
+                    short_cap
+                } else {
+                    MAX_LINE_BYTES
+                };
+                let read_chars = |doc: &winc_editor::Document, chars: &mut Vec<char>| {
+                    let content = doc.text().line_prefix(line, cap);
+                    let content = content.slice();
+                    chars.clear();
+                    chars.extend(content.chars().take(MAX_LINE_CHARS + 1));
+                    content.len_bytes() + 3 >= cap
+                };
+                let capped = cap < MAX_LINE_BYTES;
+                let mut clipped = capped && read_chars(doc, &mut chars);
+                if delimiter.is_none() {
+                    if clipped {
+                        load_known(doc, &mut context, &mut tokens);
+                    } else if !doc.known_highlight_tokens(line, &mut tokens) {
+                        doc.highlight_tokens(line, &mut tokens);
+                        context = doc.highlighter.token_context(line);
+                    }
+                }
+                // 编辑可能改变未改动行的词法范围，即使分析窗口的起点相同。
+                if let Some(row) = row
+                    && (delimiter.is_some() || row.tokens.as_ref() == tokens)
+                {
+                    row.revision = doc.revision;
+                    row.context = context;
+                    paint(frame, &mut rows.pixels, &row.parts, top);
+                    continue;
+                }
+                if !capped {
+                    clipped = read_chars(doc, &mut chars);
+                }
+                let long = chars.len() > MAX_LINE_CHARS || clipped;
+                // 不断开的长行只需着色缩略图显示的列。
+                chars.truncate(if long && !wrapped {
+                    columns
+                } else {
+                    MAX_LINE_CHARS
+                });
+                if let Some(separator) = delimiter {
+                    winc_syntax::columns::column_tokens(&chars, separator, &mut tokens);
+                }
+                // 按整行断开的长行只取缩略图范围内的行内窗口；着色只覆盖前
+                // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
+                (wrapped && long)
+                    .then(|| window_range.and_then(|(from, to)| doc.line_window(line, from..to)))
+                    .flatten()
+            };
             let (line_chars, breaks, first_part) = match &window {
                 Some(w) => {
                     if w.col > 0 {
@@ -349,24 +451,42 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                     0,
                 ),
             };
-            // 不缓存的行直接逐字绘制，不必栅格化。
-            let cached = keep && window.is_none();
+            let can_cache = delimiter.is_some()
+                || context.is_some()
+                || window.as_ref().is_some_and(|w| w.col >= MAX_LINE_CHARS);
+            let cached = window.is_none() && can_cache;
             let len = line_chars.len();
-            let mut parts = Vec::with_capacity(breaks.rows());
-            for part in 0..breaks.rows() {
+            let base = top + first_part;
+            let part_range = if cached {
+                0..breaks.rows()
+            } else {
+                let start = first.saturating_sub(base).min(breaks.rows());
+                let end = (first + shown).saturating_sub(base).min(breaks.rows());
+                start..end
+            };
+            let mut parts = if cached {
+                Vec::with_capacity(breaks.rows())
+            } else {
+                Vec::new()
+            };
+            for part in part_range {
+                let abs_part = first_part + part;
+                if window.is_some() && rows.window_parts.contains_key(&(line, abs_part)) {
+                    continue;
+                }
                 let range = breaks.range(part, len);
                 let segment = (range.start..range.end.min(len), breaks.indent_of(part));
                 let mut row_glyphs = Vec::new();
                 glyphs(
                     (line_chars, &tokens),
                     segment,
-                    tab_width,
+                    doc.cell_rule(tab_width).with_advance(text::Advance::GRID),
                     columns,
                     |glyph| {
                         row_glyphs.push(glyph);
                     },
                 );
-                parts.push(match raster.as_deref_mut().filter(|_| cached) {
+                let ink = match raster.as_deref_mut() {
                     None => RowInk::Glyphs(row_glyphs),
                     Some(_) if row_glyphs.is_empty() => RowInk::Blank,
                     Some(raster) => {
@@ -383,13 +503,37 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                         }
                         RowInk::Bitmap(Rc::clone(bitmap))
                     }
-                });
+                };
+                if cached {
+                    parts.push(ink);
+                } else {
+                    paint(
+                        frame,
+                        &mut rows.pixels,
+                        std::slice::from_ref(&ink),
+                        top + abs_part,
+                    );
+                    if window.is_some() && can_cache {
+                        rows.window_parts.insert((line, abs_part), ink);
+                    }
+                }
             }
-            paint(frame, &mut rows.pixels, &parts, top + first_part);
             if cached {
-                rows.rows.insert(line, CachedRow { state, next, parts });
+                paint(frame, &mut rows.pixels, &parts, top + first_part);
+                rows.rows.insert(
+                    line,
+                    CachedRow {
+                        revision: doc.revision,
+                        context,
+                        tokens: if delimiter.is_none() {
+                            tokens.as_slice().into()
+                        } else {
+                            Box::new([])
+                        },
+                        parts,
+                    },
+                );
             }
-            state = next;
         }
     }
     if raster.is_some() {
@@ -420,7 +564,7 @@ impl MinimapGlyph {
 fn glyphs(
     (chars, tokens): (&[char], &[Token]),
     (range, indent): (Range<usize>, usize),
-    tab_width: usize,
+    rule: text::CellRule,
     columns: usize,
     mut f: impl FnMut(MinimapGlyph),
 ) {
@@ -432,8 +576,24 @@ fn glyphs(
             break;
         }
         let column = cell;
-        let width = behind.cells(c, cell, tab_width);
+        let width = behind.cells(c, cell, rule);
         cell += width;
+        if rule.controls
+            && let Some(label) = text::control_label(c)
+        {
+            for (k, ch) in label.chars().enumerate() {
+                if column + k >= columns {
+                    break;
+                }
+                f(MinimapGlyph {
+                    ch,
+                    column: (column + k) as u16,
+                    width: 1,
+                    kind: TokenKind::Comment,
+                });
+            }
+            continue;
+        }
         if width == 0 || c.is_whitespace() {
             continue;
         }

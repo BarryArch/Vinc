@@ -8,7 +8,10 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use winc_pty::protocol::{Attrs, Block, Cursor, Frame, Line, Modes, Size};
+use winc_i18n::t;
+use winc_pty::protocol::{
+    Attrs, Block, Cursor, Frame, Line, Modes, ProgramStatus, Size, StatusState,
+};
 use winc_pty::width::cells;
 
 /// 看回滚时在可见范围上下各多缓存几屏的历史行（屏）：向上滚动时先有一段已缓存的
@@ -170,10 +173,14 @@ pub(crate) struct TermTab {
     pub ended: Option<TabEnd>,
     /// 从菜单选的 shell 的启动命令；`None` 是默认 shell。
     pub shell: Option<String>,
+    /// 是否向其中输入过内容。
+    pub typed: bool,
+    /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
+    pub output: Option<String>,
     /// 启动此终端时连接的 SSH 主机；本机、WSL 和任务终端为 `None`。
     pub(crate) remote_target: Option<winc_backend::Target>,
     /// 标签运行的配置；普通的 shell 标签为 `None`。
-    pub run: Option<winc_config::RunConfig>,
+    pub run: Option<crate::app::terminal::run::RunEntry>,
     /// 程序退出后重新运行配置。
     pub rerun: bool,
     /// 程序是用户停止的，不是自己退出的。
@@ -210,6 +217,10 @@ pub(crate) struct TermTab {
     pub folded: Vec<u32>,
     /// 不在看这个标签时有命令结束了，标签上亮一个点：最后结束的那条失败了没有。
     pub unseen: Option<bool>,
+    /// 程序报告的状态（OSC 7501），见 [`TermTab::mark`]。
+    pub status: Option<ProgramStatus>,
+    /// 程序报告完成或出错以后用户已经看过这个标签：不再为它亮点。
+    pub status_seen: bool,
     /// 面板上放得下几行（0 表示和屏幕一样）。
     ///
     /// 新的尺寸告诉了辅助进程、重排好的屏幕还没回来时，
@@ -252,6 +263,8 @@ pub(crate) struct TermTab {
     pub share: f32,
     /// 不在前台时保存的回滚缓冲滚动条状态（拆分时每个终端一份）。
     pub scrollbars: crate::app::Scrollbars,
+    /// 终端内联图片（Kitty 图形协议）的缓存与放置列表。
+    pub(crate) images: crate::app::terminal::images::TermImages,
 }
 
 /// 一个终端标签拆分出的其余终端。
@@ -266,6 +279,19 @@ pub(crate) struct TermSplit {
 ///
 /// 慢的提示符（要查 `git` 状态的）超过它就先在行首画出来。
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// 标签上状态点的种类，按要紧的程度从高到低。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TabMark {
+    /// 程序在等用户处理（批准、回答、登录）。
+    Blocked,
+    /// 命令失败、程序出错或终端断开。
+    Failed,
+    /// 命令或程序完成了，用户还没看。
+    Finished,
+    /// 有程序在运行。
+    Busy,
+}
 
 impl TermTab {
     /// 标签里的各个终端：前台的在前，其后是拆分出的其余终端。
@@ -312,6 +338,8 @@ impl TermTab {
             process: String::new(),
             ended: None,
             shell: None,
+            typed: false,
+            output: None,
             remote_target: None,
             run: None,
             rerun: false,
@@ -332,6 +360,8 @@ impl TermTab {
             early_blocks: None,
             folded: Vec::new(),
             unseen: None,
+            status: None,
+            status_seen: false,
             shown: 0,
             resizing: None,
             settling: None,
@@ -344,6 +374,7 @@ impl TermTab {
             split: None,
             share: 1.0,
             scrollbars: Default::default(),
+            images: Default::default(),
         }
     }
 
@@ -415,6 +446,7 @@ impl TermTab {
         }
         self.clamp_scroll();
         self.prune();
+        self.images.prune_history(self.history.0);
         if !frame.full {
             self.keep_sticky(false);
         }
@@ -468,6 +500,80 @@ impl TermTab {
         (!uri.is_empty()).then_some(uri)
     }
 
+    /// 标签上的状态点：程序在等用户处理、出错或失败、完成了还没看、正在运行；都没有时为
+    /// `None`。
+    pub fn mark(&self) -> Option<TabMark> {
+        let status = self.status.as_ref().map(|s| s.state);
+        let unread = !self.status_seen;
+        match (status, self.unseen) {
+            (Some(StatusState::Blocked), _) => Some(TabMark::Blocked),
+            (Some(StatusState::Error), _) if unread => Some(TabMark::Failed),
+            (_, Some(true)) => Some(TabMark::Failed),
+            (Some(StatusState::Done), _) if unread => Some(TabMark::Finished),
+            (_, Some(false)) => Some(TabMark::Finished),
+            (Some(StatusState::Working), _) => Some(TabMark::Busy),
+            _ => self.busy().map(|_| TabMark::Busy),
+        }
+    }
+
+    /// 程序报告的状态写成一句话：程序名（没有时是标签名）和说明；说明依次取 `msg`、`title`，
+    /// 都没有时按等用户处理的原因或出错写，报告了进度时后面加上百分比。没有说明也没有进度时
+    /// 为 `None`。
+    pub fn status_text(&self) -> Option<String> {
+        use winc_pty::protocol::StatusKind;
+        let status = self.status.as_ref()?;
+        let detail = (status.msg.as_deref()).or(status.title.as_deref()).or(
+            match (status.state, status.kind) {
+                (StatusState::Blocked, Some(StatusKind::Permission)) => {
+                    Some(t!("terminal-status-permission"))
+                }
+                (StatusState::Blocked, Some(StatusKind::Question)) => {
+                    Some(t!("terminal-status-question"))
+                }
+                (StatusState::Blocked, Some(StatusKind::Auth)) => Some(t!("terminal-status-auth")),
+                (StatusState::Blocked, None) => Some(t!("terminal-status-blocked")),
+                (StatusState::Error, _) => Some(t!("terminal-status-error")),
+                _ => None,
+            },
+        );
+        let progress = status.progress.map(|p| format!("{p}%"));
+        let detail = match (detail, progress) {
+            (Some(detail), Some(progress)) => format!("{detail} · {progress}"),
+            (detail, progress) => detail.map(str::to_owned).or(progress)?,
+        };
+        let app = status.app.as_deref().unwrap_or(self.label());
+        Some(t!(
+            "terminal-notification",
+            title = app,
+            body = detail.as_str()
+        ))
+    }
+
+    /// 标签上的状态点：拆分时取各个终端里最要紧的一个（见 [`Self::mark`]）。
+    pub fn group_mark(&self) -> Option<TabMark> {
+        let others = self.split.iter().flat_map(|s| &s.others);
+        std::iter::once(self)
+            .chain(others)
+            .filter_map(Self::mark)
+            .min()
+    }
+
+    /// 标签的悬停提示：拆分时取各个终端里最要紧的程序状态（见 [`Self::status_text`]）。
+    pub fn group_status_text(&self) -> Option<String> {
+        let others = self.split.iter().flat_map(|s| &s.others);
+        std::iter::once(self)
+            .chain(others)
+            .filter(|tab| tab.status_text().is_some())
+            .min_by_key(|tab| tab.mark())
+            .and_then(Self::status_text)
+    }
+
+    /// 用户看到了这个标签：命令结束的点、程序报告的完成和出错都不再亮。
+    pub fn mark_seen(&mut self) {
+        self.unseen = None;
+        self.status_seen = true;
+    }
+
     /// 里面有程序在运行时返回它的名字（关标签前要确认）：shell 报了正在运行的命令，或者前台进程
     /// 不是 shell 本身。
     pub fn busy(&self) -> Option<&str> {
@@ -479,11 +585,16 @@ impl TermTab {
             return None;
         }
         if let Some(run) = &self.run {
-            return Some(&run.name);
+            return Some(&run.config.name);
         }
         if let Some(block) = self.blocks.last().filter(|b| b.running()) {
             let text = block.text.trim();
             return Some(if text.is_empty() { &self.process } else { text });
+        }
+        if self.remote_target.is_some() {
+            // 远端 SSH 会话的本机前台进程总是 `ssh`，停在远端提示符时不视为有程序运行；
+            // 仅在 shell 集成上报了运行中的命令块或任务终端时才需要确认。
+            return None;
         }
         let process = self.process.trim_start_matches('-');
         (!process.is_empty() && !SHELLS.contains(&process)).then_some(process)
@@ -795,12 +906,6 @@ impl TermTab {
     /// 显示行比网格还少时（刚开的终端折了一段）从第一行画起。
     pub fn view_top(&self) -> u64 {
         self.layout().top(self)
-    }
-
-    /// 网格上的各行，从上到下；下面没有内容的行不在里面。
-    #[cfg(test)]
-    pub fn view(&self) -> Vec<ViewRow> {
-        self.rows_from(self.view_top(), self.grid_rows() as u64)
     }
 
     /// 从第 `first` 个显示行起的 `count` 行；下面没有内容的行不在里面。

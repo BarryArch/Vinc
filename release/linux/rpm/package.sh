@@ -15,12 +15,6 @@ trap 'rm -rf -- "$workdir"' EXIT
 files="$workdir/files"
 mkdir -p "$files"
 install -m755 "$release_dir/vinc" "$release_dir/winc-pty" -t "$files"
-install -m755 target/remote-server/winc-server-Linux-x86_64 \
-  target/remote-server/winc-server-Linux-aarch64 \
-  target/remote-server/winc-server-Darwin-arm64 \
-  target/remote-server/winc-server-Darwin-x86_64 \
-  target/remote-server/winc-server-Windows-x86_64 \
-  target/remote-server/winc-server-Windows-aarch64 -t "$files"
 install -m644 release/linux/vinc.desktop release/linux/vinc-url-handler.desktop release/linux/vinc.xml \
   crates/winc-app/assets/file-icons/project.svg "$release_dir/bundle/icons/vinc.png" LICENSE NOTICE \
   -t "$files"
@@ -48,8 +42,6 @@ for system in "$image" almalinux:8; do
     test "$(rpm -q --qf "%{VERSION}" vinc)" = "$2"
     test "$(vinc --version)" = "vinc $3"
     test -x /usr/bin/winc-pty
-    test -f /usr/lib/winc/winc-server-Linux-x86_64
-    test -f /usr/lib/winc/winc-server-Linux-aarch64
     test -f /usr/share/kio/servicemenus/vinc-open-folder.desktop
     grep -qx "MimeType=x-scheme-handler/vinc;" /usr/share/applications/vinc-url-handler.desktop
     test -f /usr/share/mime/packages/vinc.xml

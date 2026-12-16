@@ -10,6 +10,8 @@ use crate::app::scroll::set_scroll_line;
 /// 标题栏的一个筛选下拉；按声明的顺序从左到右排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum LogPill {
+    /// 仓库；多仓库时显示，用于切换查看主仓或子仓的提交记录。
+    Repo,
     /// 分支。
     Branch,
     /// 作者。
@@ -22,7 +24,8 @@ pub(crate) enum LogPill {
 
 impl LogPill {
     /// 全部筛选下拉。
-    pub(crate) const ALL: [LogPill; 4] = [
+    pub(crate) const ALL: [LogPill; 5] = [
+        LogPill::Repo,
         LogPill::Branch,
         LogPill::Author,
         LogPill::Date,
@@ -32,6 +35,7 @@ impl LogPill {
     /// 点它时的目标。
     pub(crate) fn target(self) -> LogTarget {
         match self {
+            LogPill::Repo => LogTarget::Repo,
             LogPill::Branch => LogTarget::Branch,
             LogPill::Author => LogTarget::Author,
             LogPill::Date => LogTarget::Date,
@@ -54,10 +58,14 @@ pub(crate) fn since_label(days: u32) -> String {
 }
 
 impl App {
-    /// 标题栏「日期」「路径」「作者」下拉弹出的菜单：最上面是不筛选的一项，下面是各个选项；路径
-    /// 菜单最后是「其他路径…」。
+    /// 标题栏「仓库」「日期」「路径」「作者」下拉弹出的菜单。
     pub(in crate::app) fn log_filter_menu(&self, target: &MenuTarget) -> Vec<MenuEntry> {
         let item = |command| MenuEntry::Item(command, true);
+        if *target == MenuTarget::LogRepo {
+            return (0..self.git.repositories.len())
+                .map(|i| item(MenuCommand::LogRepo(i)))
+                .collect();
+        }
         let (all, rest): (MenuCommand, Vec<MenuCommand>) = match target {
             MenuTarget::LogDate => (
                 MenuCommand::LogSince(0),
@@ -99,6 +107,7 @@ impl App {
     pub(in crate::app) fn log_filter_label(&self, command: MenuCommand) -> String {
         let listed = |list: &[String], i: usize| list.get(i - 1).cloned().unwrap_or_default();
         match command {
+            MenuCommand::LogRepo(i) => self.git_repository_name(i),
             MenuCommand::LogAuthor(i) => listed(&self.git.log.authors, i),
             MenuCommand::LogPath(i) => listed(&self.git.log.paths, i),
             MenuCommand::LogSince(days) => since_label(days),
@@ -106,10 +115,14 @@ impl App {
         }
     }
 
-    /// 日期、路径菜单里的一项是否打勾（是当前日志的筛选条件）；不是这两种菜单项时为 `None`。
+    /// 仓库、日期、路径菜单里的一项是否打勾；不是这些菜单项时为 `None`。
     pub(in crate::app) fn log_filter_checked(&self, command: MenuCommand) -> Option<bool> {
         let query = self.log_doc().and_then(|d| Some(&d.log.as_deref()?.query));
         match command {
+            MenuCommand::LogRepo(i) => Some(self.git.repositories.get(i).is_some_and(|repo| {
+                self.active_log_root() == Some(repo.as_path())
+                    || self.git.root.as_deref() == Some(repo.as_path())
+            })),
             MenuCommand::LogSince(days) => {
                 Some(query.is_some_and(|q| q.since_days.unwrap_or(0) == days))
             }
@@ -258,7 +271,7 @@ impl App {
             self.load_log(id);
         }
         self.sync_log_filter();
-        self.focus = self.log_focus();
+        self.set_focus(self.log_focus());
         self.follow_panel_history();
         self.relayout();
         self.leave_unshown_panel();
@@ -322,23 +335,24 @@ impl App {
         }
     }
 
-    /// 日志筛选输入框里的按键：`Esc` 有文字时清空、没有时回到列表，回车、`↓` 回到列表，
-    /// 其余交给输入框。
-    pub(in crate::app) fn on_key_log_filter(
+    /// 日志标题栏输入框（提交筛选、分支搜索）里的按键：`Esc` 有文字时清空、没有时回到列表，
+    /// 回车、`↓` 回到列表，其余交给输入框。
+    pub(in crate::app) fn on_key_log_field(
         &mut self,
         event: &winit::event::KeyEvent,
         base: &str,
         cmd: bool,
     ) {
+        let typed = self.focused_field().is_some_and(|f| !f.text().is_empty());
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) if !self.git.log.filter.text().is_empty() => {
+            Key::Named(NamedKey::Escape) if typed => {
                 self.edit_field(|f| {
                     f.set_text("");
                     true
                 });
             }
             Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::ArrowDown) => {
-                self.focus = self.log_focus();
+                self.set_focus(self.log_focus());
                 self.request_redraw();
             }
             _ => self.on_key_field(event, base, cmd),

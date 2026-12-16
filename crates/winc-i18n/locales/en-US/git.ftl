@@ -5,8 +5,10 @@ git-unavailable-not-found = The configured Git program “{ $program }” was no
 git-unavailable-no-developer-tools = Command Line Developer Tools aren’t installed
 git-version-too-old = Git { $version } is too old; some operations need { $minimum } or later
 git-status-unreadable = Couldn’t read the output of git status
+git-remote-head-missing = The repository did not report a default branch
 git-status-truncated = Too many changed files in the repository; only the first { $count } are shown
 git-push-no-remote = This repository has no remote configured
+git-branch-no-upstream = “{ $name }” has no upstream branch
 git-file-outside-repository = File isn’t in a Git repository
 git-run-failed = Git failed
 git-run-spawn-failed = Couldn’t run Git ({ $error })
@@ -40,10 +42,21 @@ git-branch-delete = Delete Branch
 git-branch-delete-confirm = Delete branch “{ $name }”?
 git-branch-delete-confirm-detail = Only the local branch is deleted. Remote branches aren’t affected.
 git-branch-delete-confirm-button = Delete
+git-branch-delete-also-remote = Also delete remote branch “{ $upstream }”
+git-branch-delete-remote-confirm = Delete remote branch “{ $name }”?
+git-branch-delete-remote-confirm-detail = Others using this remote won’t be able to fetch it anymore.
+git-branch-delete-also-local = Also delete local branch “{ $name }”
 git-branch-force-delete-confirm = Branch “{ $name }” isn’t fully merged. Delete it anyway?
 git-branch-force-delete-confirm-detail = Commits that exist only on this branch may be lost.
 git-branch-force-delete-confirm-button = Delete Anyway
+git-branch-delete-remote-failed-after-local = Deleted local branch “{ $name }”, but couldn’t delete remote “{ $upstream }”: { $error }
+git-branch-delete-local-failed-after-remote = Deleted remote branch “{ $remote }”, but couldn’t delete local “{ $name }”: { $error }
+git-branch-delete-local-unmerged-after-remote = Deleted remote branch “{ $remote }”, but local “{ $name }” isn’t fully merged. Delete it from the local branch menu if you still want it gone.
 git-branch-compare-with-current = Compare with Current Branch
+git-open-in-browser = Open in Browser
+git-copy-web-link = Copy Web Link
+git-web-link-copied = Copied web link
+git-web-link-failed = Couldn’t open the browser ({ $error })
 git-history-group = Commit History
 git-history-more = View Earlier Commits in Log
 git-history-card-time = { $relative } ({ $absolute })
@@ -86,6 +99,8 @@ git-stash-drop-confirm-button = Drop
 git-op-fetch = fetching
 git-op-pull = pulling
 git-op-push = pushing
+git-op-pull-branch = pulling “{ $name }”
+git-op-push-branch = pushing “{ $name }”
 git-op-sync = syncing
 git-op-stash = stashing changes
 git-op-ignore = adding “{ $pattern }” to .gitignore
@@ -106,6 +121,7 @@ git-op-checkout = checking out “{ $name }”
 git-op-merge = merging “{ $name }”
 git-op-rebase-onto = rebasing onto “{ $name }”
 git-op-delete-branch = deleting branch “{ $name }”
+git-op-delete-remote-branch = deleting remote branch “{ $name }”
 git-op-new-branch = creating branch “{ $name }”
 git-op-new-tag = creating tag “{ $name }”
 git-op-pull-rebase = pulling with rebase
@@ -120,6 +136,8 @@ git-op-tag-push = pushing tag “{ $name }”
 git-op-tag-delete = deleting tag “{ $name }”
 git-op-tag-delete-remote = deleting tag “{ $name }” from the remote
 git-no-remote = No remote is configured
+git-branch-favorite = Add to Favorites
+git-branch-unfavorite = Remove from Favorites
 git-branch-rename = Rename Branch…
 git-branch-copy-name = Copy Branch Name
 git-branch-copied = Copied branch name “{ $name }”
@@ -182,6 +200,7 @@ git-question-account = Account
 git-question-username = Username
 git-question-password = Password
 git-question-remember = Remember password
+git-question-remember-passphrase = Remember passphrase
 git-question-password-placeholder = Password or access token
 git-question-key = Key
 git-question-passphrase = Passphrase
@@ -261,6 +280,8 @@ git-op-remove-worktree = removing worktree “{ $name }”
 git-log-no-selection = Select a Commit
 git-log-no-selection-detail = Select a commit on the left to see its message and changed files
 git-log-details-commit = Commit
+git-log-details-collapse = Show less
+git-log-details-expand = Show { $count } more lines
 git-log-details-parents = { $count ->
     [one] Parent
    *[other] Parents
@@ -272,6 +293,7 @@ git-log-details-children = { $count ->
 git-log-local-diff-title = { $name } · { $rev } ↔ Local
 git-compare-branch-picker-placeholder = Search branches or tags to compare
 git-compare-branch-missing = “{ $name }” does not exist on “{ $branch }”
+git-compare-previous-missing = “{ $name }” has no previous version
 git-compare-branch-identical = “{ $name }” matches “{ $branch }”
 git-compare-branch-title = { $branch } ↔ { $name }
 git-patch-merge = Git doesn’t create patches for merge commits
@@ -282,9 +304,23 @@ git-log-details-branches-loading = Looking…
 git-log-details-branches-none = Not on any branch
 git-log-details-branches-more = and { $count } more
 git-log-details-loading-files = Loading changed files…
+git-log-refs-title = Refs ({ $count })
+git-log-refs-local = Local Branches
+git-log-refs-remote = Remote Branches
+git-log-refs-tags = Tags
+git-log-refs-hint = Double-click to check out · Right-click for more
+git-log-refresh = Refresh
+git-log-locate-head = Go to HEAD
+git-log-show-branches = Show Branches
+git-log-hide-branches = Hide Branches
 git-log-show-details = Show Commit Details
 git-log-hide-details = Hide Commit Details
+git-log-view-options = View Options
+git-log-first-parent = First-Parent Only
+git-log-expand-branches = Expand All Branches
+git-log-collapse-branches = Collapse All Branches
 git-compare-title = Compare Two Versions
+git-compare-range-title = Changes of { $count } Selected Commits
 git-log-path-title = Filter by Path
 git-log-path-label = Path
 git-log-path-placeholder = Relative to the repository root, e.g. src/app or *.rs
@@ -310,16 +346,23 @@ git-compare-old = Old
 git-compare-new = New
 git-compare-no-differences = No differences between the two versions
 git-compare-comparing = Comparing…
+git-compare-branches-title = Compare Branches
+git-compare-against = against
+git-compare-forked = Since the fork at { $commit }
+git-compare-branches-unchanged = No changes since the fork
+git-compare-swap = Swap Sides
+git-compare-no-fork = No fork point between the two branches was found
 git-log-hint-select-file = Select File
 git-log-hint-open-diff = Open Diff
 git-log-hint-return = Back
 git-log-hint-file-list = File List
 git-log-hint-exit-compare = Exit Compare
+git-log-hint-exit-multi = Exit Multi-Select
 git-log-hint-click = Click
 git-log-hint-view-commit = View Single Commit
 git-log-hint-double-click = Double-Click
 git-log-hint-cmd-click = { $key }-Click
-git-log-hint-compare = Compare
+git-log-hint-multi-select = Select Multiple
 git-log-hint-go-back = Back
 
 ## Commit times
@@ -368,6 +411,7 @@ git-commit-unresolved-conflicts = { $count ->
    *[other] { $count } files still have unresolved conflicts. Resolve them first
 }
 git-commit-nothing-checked = Select the files to commit first
+git-commit-nothing-staged = Stage the files to commit first
 git-commit-done = Committed { $oid }: { $subject }
 git-commit-failed = Couldn’t commit: { $error }
 git-commit-done-in = Committed { $oid } in “{ $name }”
@@ -386,7 +430,7 @@ git-commit-hint-subject = Subject { $count }/{ $limit }
 git-commit-hint-blank-line = Blank line after subject
 git-generate = Generate Commit Message
 git-generate-stop = Stop Generating
-git-generate-off = Turn on “AI Commit Messages” in Settings first
+git-generate-off = Turn on “Generate Commit Messages” on the AI page of Settings first
 git-generate-unset = Enter a model on the AI page of Settings first
 git-generate-nothing = Select the changes to commit first
 git-generate-failed = Couldn’t generate the commit message: { $error }
@@ -405,6 +449,22 @@ git-commit-reformat-failed = { $count ->
     [one] Couldn’t reformat 1 file; committed it as is
    *[other] Couldn’t reformat { $count } files; committed them as is
 }
+git-commit-fixed = { $count ->
+    [one] Fixed 1 file before committing
+   *[other] Fixed { $count } files before committing
+}
+git-commit-fix-failed = { $count ->
+    [one] Couldn’t fix 1 file; committed it as is
+   *[other] Couldn’t fix { $count } files; committed them as is
+}
+git-commit-fixed-reformatted = { $count ->
+    [one] Fixed and reformatted 1 file before committing
+   *[other] Fixed and reformatted { $count } files before committing
+}
+git-commit-fix-reformat-failed = { $count ->
+    [one] Couldn’t fix or reformat 1 file; committed it as is
+   *[other] Couldn’t fix or reformat { $count } files; committed them as is
+}
 git-undo-commit-confirm = Undo the last commit?
 git-undo-commit-confirm-detail = The changes in “{ $subject }” stay staged, and its message returns to the commit box.
 git-undo-commit-confirm-button = Undo Commit
@@ -414,14 +474,7 @@ git-force-push-confirm-detail = { $count ->
    *[other] { $count } upstream commits will be replaced with your rewritten local versions. If others have pushed new commits since, the push is rejected.
 }
 git-force-push-confirm-button = Force Push
-git-push-confirm-publish = Publish to { $remote }?
-git-push-confirm-publish-detail = “{ $branch }” will be pushed to { $target } and set as its upstream.
 git-push-confirm-publish-button = Publish
-git-push-confirm-push = Push to { $upstream }?
-git-push-confirm-push-detail = { $count ->
-    [one] 1 commit will be pushed to { $target }.
-   *[other] { $count } commits will be pushed to { $target }.
-}
 git-push-confirm-review = Review Commits
 git-push-confirm-more = { $count ->
     [one] and 1 more commit
@@ -430,6 +483,7 @@ git-push-confirm-more = { $count ->
 git-push-confirm-push-button = Push
 git-push-confirm-sync = Sync with { $upstream }?
 git-push-confirm-sync-detail = Pulls { $behind } and pushes { $ahead } commits with { $target }.
+git-push-confirm-sync-detail-to = Pulls { $behind } commits from { $target } and pushes { $ahead } to { $destination }.
 git-push-confirm-sync-button = Sync
 git-push-form-title = Push { $branch }
 git-push-form-title-upto = Push { $branch } up to { $commit }
@@ -447,10 +501,24 @@ git-pull-form-rebase = Rebase
 git-pull-form-rebase-hint = Put local commits after the pulled ones
 git-pull-form-pulling = Pulling…
 git-pull-form-branch-missing = This remote branch isn’t here yet; fetch first
+git-commit-stage-all-confirm = Stage all changes and commit?
+git-commit-stage-all-detail = { $count ->
+    [one] Nothing is staged. 1 file will be staged and committed.
+   *[other] Nothing is staged. { $count } files will be staged and committed.
+}
+git-commit-stage-all-detail-untracked = { $count ->
+    [one] Nothing is staged. 1 untracked file will be staged and committed.
+   *[other] Nothing is staged. { $count } files ({ $untracked } untracked) will be staged and committed.
+}
+git-commit-stage-all-button = Stage and Commit
 git-commit-push-confirm = Commit and push?
 git-commit-push-confirm-scope = { $count ->
     [one] 1 file will be committed to “{ $branch }” and pushed to upstream.
    *[other] { $count } files will be committed to “{ $branch }” and pushed to upstream.
+}
+git-commit-push-confirm-all = { $count ->
+    [one] Nothing is staged. 1 file will be staged, committed to “{ $branch }” and pushed to upstream.
+   *[other] Nothing is staged. All { $count } files will be staged, committed to “{ $branch }” and pushed to upstream.
 }
 git-commit-push-confirm-detail = The commit will be pushed to the upstream branch.
 git-commit-push-confirm-button = Commit and Push
@@ -459,12 +527,17 @@ git-commit-sync-confirm-scope = { $count ->
     [one] 1 file will be committed to “{ $branch }”, then synced with the upstream: pull, then push.
    *[other] { $count } files will be committed to “{ $branch }”, then synced with the upstream: pull, then push.
 }
+git-commit-sync-confirm-all = { $count ->
+    [one] Nothing is staged. 1 file will be staged and committed to “{ $branch }”, then synced with the upstream: pull, then push.
+   *[other] Nothing is staged. All { $count } files will be staged and committed to “{ $branch }”, then synced with the upstream: pull, then push.
+}
 git-commit-sync-confirm-detail = After committing, sync with the upstream: pull, then push.
 git-commit-sync-confirm-button = Commit and Sync
 git-undo-commit-done = Undid commit { $oid }; its changes are staged
 git-undo-commit-done-in = Undid commit { $oid } in “{ $name }”
 git-undo-commit-failed = Couldn’t undo the commit: { $error }
 git-commit-partial-not-utf8 = “{ $name }” isn’t UTF-8 text, so its changes can’t be partially committed
+git-discard-partial-not-utf8 = “{ $name }” isn’t UTF-8 text, so its changes can’t be partially discarded
 git-rollback-nothing-unstaged = No unstaged changes to roll back
 git-stage-partial-not-utf8 = “{ $name }” isn’t UTF-8 text, so its changes can’t be partially staged
 git-stage-failed = Couldn’t update the staging area: { $error }
@@ -481,6 +554,8 @@ git-rollback-confirm-detail = Tracked files are restored to the last commit, and
 git-rollback-confirm-detail-remote = Tracked files are restored to the last commit, and untracked files are deleted and can’t be restored.
 git-rollback-confirm-detail-index = Unstaged changes in tracked files are discarded and staged changes are kept; untracked files are moved to the { common-trash }.
 git-rollback-confirm-detail-index-remote = Unstaged changes in tracked files are discarded and staged changes are kept; untracked files are deleted and can’t be restored.
+git-discard-checked-detail = Checked changes are discarded and unchecked changes are kept; untracked files are moved to the { common-trash }.
+git-discard-checked-detail-remote = Checked changes are discarded and unchecked changes are kept; untracked files are deleted and can’t be restored.
 git-rollback-confirm-button = Roll Back
 git-rollback-file-failed = Couldn’t roll back “{ $name }”: { $error }
 git-rollback-done = { $count ->
@@ -581,13 +656,15 @@ git-tip-in-sync = Fetch from remotes (in sync with { $upstream })
 git-tip-push = { $count ->
     [one] Push 1 commit
    *[other] Push { $count } commits
-} to { $upstream }
+} to { $target }
 git-tip-pull = { $count ->
     [one] Pull 1 commit
    *[other] Pull { $count } commits
 } from { $upstream }
 git-tip-both = Sync with { $upstream }: pull { $behind }, push { $ahead }
 git-tip-publish = Publish Branch: push to a remote and set the upstream
+git-tip-publish-to = Publish Branch: push to { $target }
+git-tip-both-to = Pull { $behind } from { $upstream }, push { $ahead } to { $target }
 git-switch-dirty = Check out “{ $branch }” with uncommitted changes?
 git-switch-dirty-detail = { $count ->
     [one] 1 file on “{ $current }” has uncommitted changes.
@@ -605,6 +682,7 @@ git-switch-stash-message = Changes on “{ $branch }” before switching branche
 git-commit-button-nothing = No Changes to Commit
 git-branch-picker-empty = No matching branches
 git-branch-picker-recent = Recent
+git-branch-picker-favorites = Favorites
 git-branch-picker-other = Local
 git-branch-picker-remote = Remote
 git-commit-button = Commit
@@ -636,12 +714,15 @@ git-commit-button-finish-revert = Finish Revert
 
 git-log-filter-placeholder = Filter by message or hash
 git-log-filter-placeholder-key = Filter by message or hash ({ $key })
+git-log-branch-search-placeholder = Branch or tag
 git-log-all-branches = All Branches
 git-log-local-branches = Local Branches
 git-log-remote-branches = Remote Branches
+git-log-favorite-branches = Favorite Branches
 git-log-filter-local = Local
 git-log-filter-remote = Remote
 git-log-filter-all = All
+git-log-filter-repo = Repository
 git-log-filter-branch = Branch
 git-log-branch-picker-placeholder = Search branches by name
 git-log-filter-author = Author
@@ -704,6 +785,7 @@ git-op-new-worktree = creating worktree “{ $name }”
 
 git-op-checkout-commit = checking out { $commit }
 git-op-cherry-pick = cherry-picking { $commit }
+git-op-cherry-pick-commits = cherry-picking { $count } commits
 git-op-revert = reverting { $commit }
 git-op-reset = resetting “{ $branch }” to { $commit }
 git-op-reset-hard = hard resetting “{ $branch }” to { $commit }
@@ -712,11 +794,15 @@ git-op-stash-drop-all = dropping stashes
 git-log-copied-oid = Copied commit hash { $commit }
 git-log-copied-short-oid = Copied short commit hash { $commit }
 git-log-copied-message = Copied commit message
+git-log-copied-ref = Copied “{ $name }”
 git-log-detach-confirm = Check out commit { $commit }?
 git-tag-checkout-confirm = Check out tag “{ $name }”?
 git-branch-picker-tags = Tags
 git-log-detach-confirm-detail = You’ll be in a detached HEAD state, not on any branch. To keep commits made in this state, create a branch for them.
 git-log-detach-confirm-button = Check Out
+git-log-cherry-pick-confirm = Cherry-pick { $commit } onto “{ $branch }”?
+git-log-cherry-pick-confirm-detail = Applies the changes from this commit as a new commit on “{ $branch }”.
+git-log-cherry-pick-confirm-button = Cherry-Pick
 git-log-reset-hard-confirm = Hard reset “{ $branch }” to { $commit }?
 git-log-reset-hard-confirm-detail = All uncommitted changes in the working tree and staging area will be discarded, and commits on “{ $branch }” after this commit will no longer belong to the branch. This can’t be undone.
 git-log-reset-hard-confirm-button = Hard Reset
@@ -742,6 +828,10 @@ git-next-file = Switched to the next file: { $name } ({ $index }/{ $total })
 git-previous-file = Switched to the previous file: { $name } ({ $index }/{ $total })
 git-press-again-next-file = This is the last change. Repeat to switch to the next file: { $name }
 git-press-again-previous-file = This is the first change. Repeat to switch to the previous file: { $name }
+git-older-commit = Showing the older commit: { $name }
+git-newer-commit = Showing the newer commit: { $name }
+git-press-again-older-commit = Last change. Run again to see the older commit: { $name }
+git-press-again-newer-commit = First change. Run again to see the newer commit: { $name }
 git-diff-side-commit-missing = { $commit } · File Doesn’t Exist
 git-diff-side-before-root = Empty · Before Root Commit
 
@@ -875,6 +965,10 @@ git-blame-diff-unavailable = This diff isn’t between Git versions, so blame is
 git-blame-failed = Couldn’t load blame: { $error }
 git-blame-uncommitted = Uncommitted changes
 git-blame-line-uncommitted = This line hasn’t been committed
+git-blame-preview-added = Added lines
+git-blame-preview-modified = Changed lines
+git-blame-open-commit = Show Commit
+git-blame-open-hint = { $key }-Click the annotation
 git-rebase-not-on-branch = This commit isn’t on the current branch
 git-rebase-has-merges = There are merge commits after this commit, so its history can’t be rewritten
 git-rebase-moved = The current branch changed in the meantime; try again
@@ -904,6 +998,12 @@ git-reword-commit = Commit
 git-reword-message = Message
 git-reword-button = Save
 git-reword-pushed-warning = This commit is already pushed; you’ll need to force push after saving
+git-squash-title = Squash Commits
+git-squash-count = { $count } commits
+git-squash-button = Squash
+git-squash-pushed-warning = Some of these commits are already pushed; you’ll need to force push after squashing
+git-squash-not-consecutive = Only consecutive commits on the current branch can be squashed
+git-op-squash = squashing commits
 git-op-reword = editing the commit message
 git-op-drop-commit = dropping commit { $commit }
 git-drop-commit-confirm = Drop “{ $subject }”?
@@ -918,6 +1018,8 @@ git-merge-three-pane = Three-Way
 git-merge-panes-not-utf8 = Can’t show a three-way merge for “{ $name }”: the file isn’t UTF-8
 git-merge-close-three-pane = Exit Three-Way
 git-merge-side-result = Result
+git-merge-review-parent = Parent · { $commit }
+git-merge-review-result = Merge Result
 git-rebase-hint = ↑↓ select · { $alt }↑↓ move · P R E S F D set action
 git-merge-conflict-title = Conflict { $index } of { $count }
 git-merge-edit-conflict = Edit Manually
@@ -936,3 +1038,4 @@ git-combined-previous = Previous Change
 git-combined-next = Next Change
 git-combined-collapse-files = Collapse All Files
 git-combined-expand-files = Expand All Files
+git-generate-prompt-failed = Cannot access the commit message prompt: { $error }

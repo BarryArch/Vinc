@@ -111,8 +111,13 @@ impl Document {
             marks: &mut self.marks,
             parked: &mut self.parked,
             lsp: &mut self.lsp,
+            inlays: &mut self.inlays,
+            run: &mut self.run,
+            snippet: &mut self.snippet_edits,
         };
-        if let Some(first) = self.history.end_provisional(&mut text) {
+        let result = self.history.end_provisional(&mut text);
+        drop(text);
+        if let Some(first) = result {
             self.after_change(first);
             self.redetect_line_ending();
             self.selection = self.selection.clamped(self.text.end_pos());

@@ -32,6 +32,9 @@ pub fn stroke_spec(stroke: Stroke, os: Os) -> String {
             c => format!("numpad{c}"),
         },
         KeyCode::F(n) => format!("f{n}"),
+        KeyCode::MouseMiddle => "mouse_middle".to_owned(),
+        KeyCode::MouseBack => "mouse_back".to_owned(),
+        KeyCode::MouseForward => "mouse_forward".to_owned(),
         named => format!("{named:?}").to_lowercase(),
     };
     parts.push(key);
@@ -111,7 +114,7 @@ fn key_code(name: &str) -> Option<KeyCode> {
         return c.is_ascii_graphic().then_some(KeyCode::Char(c));
     }
     if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()) {
-        return (1..=12).contains(&n).then_some(KeyCode::F(n));
+        return (1..=24).contains(&n).then_some(KeyCode::F(n));
     }
     if let Some(rest) = name.strip_prefix("numpad") {
         let rest = rest.trim_start_matches('_');
@@ -143,6 +146,9 @@ fn key_code(name: &str) -> Option<KeyCode> {
         "home" => KeyCode::Home,
         "end" => KeyCode::End,
         "insert" | "ins" => KeyCode::Insert,
+        "mouse_middle" => KeyCode::MouseMiddle,
+        "mouse_back" => KeyCode::MouseBack,
+        "mouse_forward" => KeyCode::MouseForward,
         _ => return None,
     })
 }

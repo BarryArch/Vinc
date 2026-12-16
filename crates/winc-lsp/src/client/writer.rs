@@ -5,11 +5,10 @@ mod interactive;
 use std::fmt::Write as _;
 use std::io::{BufWriter, Read, Write};
 use std::path::Path;
-use std::process::ExitStatus;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
-use crate::transport::{self, Process};
-use crate::{SyncKind, file_uri, json};
+use crate::transport::{self, Control, Exit, Launch, Process, Setup, Spawned};
+use crate::{SyncKind, json};
 
 use super::*;
 
@@ -36,46 +35,59 @@ const DRAIN_WAIT: Duration = Duration::from_millis(200);
 ///
 /// 准备或启动进程、创建线程、传输消息或关闭连接失败时返回错误。
 pub(super) fn process(
-    root: PathBuf,
-    command: impl FnOnce() -> io::Result<Command>,
+    setup: Setup,
+    launch: impl FnOnce() -> io::Result<Launch>,
     send: Sender<Input>,
     recv: &Receiver<Input>,
     shared: &Arc<Shared>,
 ) -> io::Result<()> {
-    let uri = file_uri(&root).ok_or_else(|| io::Error::other("Invalid language server root"))?;
+    let Setup {
+        root,
+        uri,
+        options,
+        settings: _,
+        watch: watching,
+        process_id,
+        initialize_timeout: _,
+    } = setup;
     let folder = folder(&root, &uri);
-    let initialize = initialize(&uri, &folder);
+    let initialize = initialize(&uri, &folder, options.as_deref(), watching, process_id);
     if lock(&shared.state).stopping {
         return Ok(());
     }
-    let mut command = command()?;
+    let launch = launch()?;
     if lock(&shared.state).stopping {
         return Ok(());
     }
-    let mut process = Process::spawn(command.current_dir(&root))?;
-    lock(&shared.state).pid = Some(process.0.id());
-    let stdin = process
-        .0
-        .stdin
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stdin"))?;
-    let stdout = process
-        .0
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stdout"))?;
-    let stderr = process
-        .0
-        .stderr
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stderr"))?;
+    let Spawned {
+        stdin,
+        stdout,
+        stderr,
+        control: process,
+    } = match launch {
+        Launch::Command(mut command) => {
+            let process = Process::spawn(command.current_dir(&root)).inspect_err(|_| {
+                lock(&shared.state).failure = Some(Failure::Launch);
+            })?;
+            local(process).inspect_err(|_| {
+                lock(&shared.state).failure = Some(Failure::Transport);
+            })?
+        }
+        Launch::Spawned(spawned) => spawned,
+    };
+    {
+        let mut state = lock(&shared.state);
+        state.pid = process.id();
+        state.failure = Some(Failure::Transport);
+    }
 
     let read_shared = Arc::clone(shared);
     let read_send = send.clone();
     let reader = std::thread::Builder::new()
         .name("winc-lsp-reader".into())
         .spawn(move || {
-            let result = reader::run(stdout, &read_send, &read_shared, &root, &folder);
+            let watch = watching.then_some(root.as_path());
+            let result = reader::run(stdout, &read_send, &read_shared, watch, &folder);
             let _ = read_send.send(Input::Closed(result));
         })?;
     let stderr_shared = Arc::clone(shared);
@@ -93,13 +105,42 @@ pub(super) fn process(
     let watched = watcher
         .join()
         .map_err(|_| io::Error::other("Language server watcher failed"))?;
+    if watched
+        .as_ref()
+        .is_err_and(|e| e.kind() == io::ErrorKind::TimedOut)
+    {
+        lock(&shared.state).failure = Some(Failure::Timeout);
+    }
     if wait_stderr_closed(shared) {
         let _ = stderr_reader.join();
     }
     if reader.is_finished() {
         let _ = reader.join();
     }
-    watched.and(result)
+    match (watched, result) {
+        (Err(watch), Err(write)) if watch.to_string() != write.to_string() => {
+            Err(io::Error::new(watch.kind(), format!("{watch}\n{write}")))
+        }
+        (watch, write) => watch.and(write),
+    }
+}
+
+/// 取出本机子进程的三个管道，与进程一起作为已启动的服务器。
+///
+/// # Errors
+///
+/// 进程缺少某个管道时返回错误。
+fn local(mut process: Process) -> io::Result<Spawned> {
+    let missing = |name: &str| io::Error::other(format!("Missing server {name}"));
+    let stdin = process.0.stdin.take().ok_or_else(|| missing("stdin"))?;
+    let stdout = process.0.stdout.take().ok_or_else(|| missing("stdout"))?;
+    let stderr = process.0.stderr.take().ok_or_else(|| missing("stderr"))?;
+    Ok(Spawned {
+        stdin: Box::new(stdin),
+        stdout: Box::new(stdout),
+        stderr: Box::new(stderr),
+        control: Box::new(process),
+    })
 }
 
 /// 阻塞读取服务器的标准错误，保留末尾不超过上限的字节，到达文件末尾后通知监控线程。
@@ -130,7 +171,7 @@ fn read_stderr(mut stderr: impl Read, shared: &Shared) {
 ///
 /// 写入线程结束、标准错误关闭、请求入队或发起关闭时通过条件变量唤醒。
 /// 握手到期或写入失败时终止并回收进程。
-fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Result<()> {
+fn watch(mut process: Box<dyn Control>, send: &Sender<Input>, shared: &Shared) -> io::Result<()> {
     let mut checked_stderr = false;
     loop {
         #[cfg(test)]
@@ -147,7 +188,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
 
         if deadline.is_some_and(|until| until <= now) {
             process.kill();
-            let _ = process.0.wait();
+            let _ = process.wait();
             return stop_watcher(
                 send,
                 io::Error::new(
@@ -161,15 +202,21 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
             if check_stderr {
                 checked_stderr = true;
             }
-            match process.0.try_wait() {
+            match process.try_wait() {
                 Ok(Some(status)) => {
                     // 服务器留下的进程可能仍持有输出管道，使读取线程等不到文件结束。
                     process.kill();
                     return finish_exited(status, writer_done, send, shared);
                 }
                 Ok(None) if writer_done == Some(false) => {
+                    // 输出管道可先于退出状态到达，短暂等待以保留进程的实际退出码。
+                    std::thread::sleep(EXIT_POLL);
+                    if let Ok(Some(status)) = process.try_wait() {
+                        process.kill();
+                        return finish_exited(status, writer_done, send, shared);
+                    }
                     process.kill();
-                    let _ = process.0.wait();
+                    let _ = process.wait();
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -214,7 +261,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
 
 /// 在子进程已退出时等待写入线程处理剩余消息，再按退出状态返回结果。
 fn finish_exited(
-    status: ExitStatus,
+    status: Exit,
     writer_done: Option<bool>,
     send: &Sender<Input>,
     shared: &Shared,
@@ -236,11 +283,18 @@ fn finish_exited(
             let _ = send.send(Input::Closed(Ok(())));
         }
     }
-    if status.success() {
+    let mut state = lock(&shared.state);
+    state.code = status.code;
+    if matches!(state.failure, Some(Failure::Transport)) {
+        state.failure = Some(Failure::Exited)
+    }
+    drop(state);
+    if status.success {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "Language server exited with {status}"
+            "Language server exited with {}",
+            status.text
         )))
     }
 }
@@ -316,15 +370,27 @@ pub(super) fn run(
         out.clear();
         match input {
             Input::Closed(result) => {
-                result?;
+                if let Err(error) = result {
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                    ) {
+                        lock(&shared.state).failure = Some(Failure::Protocol);
+                    }
+                    return Err(error);
+                }
                 return if exit_sent {
                     Ok(())
                 } else {
+                    lock(&shared.state).failure = Some(Failure::Exited);
                     Err(io::Error::other("Language server closed its output"))
                 };
             }
             Input::Initialized(result) if caps.is_none() => {
-                let ready = result.map_err(io::Error::other)?;
+                let ready = result.map_err(|(kind, message)| {
+                    lock(&shared.state).failure = Some(kind);
+                    io::Error::other(message)
+                })?;
                 transport::write(
                     &mut output,
                     r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
@@ -347,6 +413,10 @@ pub(super) fn run(
                 if stopping {
                     out.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#);
                 } else {
+                    // 有些服务器只在收到设置变化的通知后才查询设置，因此写了设置时随即通知一次。
+                    if lock(&shared.settings).is_some() {
+                        configuration(&mut out, shared);
+                    }
                     shared.push(Event::Ready(ready.clone()));
                 }
                 caps = Some(ready);
@@ -359,12 +429,16 @@ pub(super) fn run(
                 }
             }
             Input::ShutdownReply(result) if stopping && caps.is_some() && !exit_sent => {
-                result.map_err(io::Error::other)?;
+                result.map_err(|(kind, message)| {
+                    lock(&shared.state).failure = Some(kind);
+                    io::Error::other(message)
+                })?;
                 out.push_str(r#"{"jsonrpc":"2.0","method":"exit"}"#);
                 exit_sent = true;
             }
             Input::Reply(reply) if !exit_sent => out = reply,
             Input::Watched(message) if !stopping && caps.is_some() => out = message,
+            Input::Configure if !stopping && caps.is_some() => configuration(&mut out, shared),
             Input::EditReply(id, result) if !exit_sent => {
                 // 服务器收到应答后即认为文档已含该编辑。编辑可能涉及多个文档，
                 // 因此先发出全部待同步的全文。
@@ -417,12 +491,23 @@ pub(super) fn run(
     }
 }
 
+/// 写出设置已变化的通知，带上当前的设置；没有设置时为 `null`，服务器随后重新查询。
+fn configuration(out: &mut String, shared: &Shared) {
+    let settings = lock(&shared.settings);
+    let _ = write!(
+        out,
+        r#"{{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{{"settings":{}}}}}"#,
+        settings.as_deref().unwrap_or("null")
+    );
+}
+
 /// 判断协商结果是否允许发送该请求。补全详情还需要候选的原始字段。
 fn supports(caps: &Capabilities, request: &Request) -> bool {
     match request {
         Request::Interactive(request) => request.supported(&caps.interactive),
         Request::Hover(_) => caps.hover,
         Request::Definition(_) => caps.definition,
+        Request::Navigate(kind, _) => kind.method().is_some() && kind.supported(caps),
         Request::References { .. } => caps.references,
         Request::Completion { .. } => caps.completion.is_some(),
         Request::Resolve(item) => {
@@ -577,6 +662,10 @@ fn encode_request(out: &mut String, id: RequestId, uri: &str, request: Request) 
         }
         Request::Hover(pos) => ("textDocument/hover", *pos),
         Request::Definition(pos) => ("textDocument/definition", *pos),
+        Request::Navigate(kind, pos) => match kind.method() {
+            Some(method) => (method, *pos),
+            None => return,
+        },
         Request::References { position, .. } => ("textDocument/references", *position),
         Request::Completion { position, .. } => ("textDocument/completion", *position),
         Request::Resolve(item) => {
@@ -656,29 +745,52 @@ fn folder(root: &Path, uri: &str) -> String {
     out
 }
 
-/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能。
-pub(super) fn initialize(uri: &str, folder: &str) -> String {
-    let mut out = format!(
-        r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"processId":{},"rootUri":"#,
-        std::process::id()
-    );
+/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能。`options` 是服务器的初始化
+/// 选项的 JSON 原文，`watch` 为是否由客户端监视文件，`process_id` 为告知服务器的客户端进程号，
+/// 为 `None` 时写为 `null`。
+pub(super) fn initialize(
+    uri: &str,
+    folder: &str,
+    options: Option<&str>,
+    watch: bool,
+    process_id: Option<u32>,
+) -> String {
+    let mut out =
+        String::from(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":"#);
+    match process_id {
+        Some(id) => {
+            let _ = write!(out, "{id}");
+        }
+        None => out.push_str("null"),
+    }
+    out.push_str(r#","rootUri":"#);
     json::string(&mut out, uri);
     let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
+    if let Some(options) = options {
+        let _ = write!(out, r#","initializationOptions":{options}"#);
+    }
     out.push_str(concat!(
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
         r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"#,
-        r#""didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},"#,
-        r#""semanticTokens":{"refreshSupport":true}},"#,
-        r#""window":{"workDoneProgress":true},"#,
+        r#""didChangeWatchedFiles":{"dynamicRegistration":"#,
+    ));
+    out.push_str(if watch { "true" } else { "false" });
+    out.push_str(concat!(
+        r#","relativePatternSupport":true},"#,
+        r#""semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},"diagnostics":{"refreshSupport":true}},"#,
+        r#""window":{"workDoneProgress":true,"showDocument":{"support":true}},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true,"tagSupport":{"valueSet":[1,2]}},"#,
-        r#""definition":{"linkSupport":true},"#,
+        r#""diagnostic":{"dynamicRegistration":false,"relatedDocumentSupport":false},"#,
+        r#""definition":{"linkSupport":true},"implementation":{"linkSupport":true},"#,
+        r#""declaration":{"linkSupport":true},"typeDefinition":{"linkSupport":true},"typeHierarchy":{"dynamicRegistration":false},"#,
         r#""documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"#,
         r#""rename":{"prepareSupport":true},"documentHighlight":{},"#,
         r#""signatureHelp":{"contextSupport":true,"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},"#,
         r#""codeAction":{"isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]},"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}}},"#,
-        r#""semanticTokens":{"requests":{"range":true,"full":{"delta":true}},"tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable","property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number","regexp","operator","decorator"],"tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async","modification","documentation","defaultLibrary"],"formats":["relative"]},"#,
+        r#""semanticTokens":{"requests":{"range":true,"full":{"delta":true}},"tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable","property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number","regexp","operator","decorator","typeAlias","typedef","union","concept","builtinType"],"tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async","modification","documentation","defaultLibrary"],"formats":["relative"]},"#,
         r#""hover":{"contentFormat":["markdown","plaintext"]},"#,
-        r#""completion":{"contextSupport":true,"completionItem":{"insertReplaceSupport":true,"labelDetailsSupport":true,"#,
+        r#""inlayHint":{"resolveSupport":{"properties":["tooltip","label.tooltip","label.location","textEdits"]}},"#,
+        r#""completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,"labelDetailsSupport":true,"#,
         r#""documentationFormat":["markdown","plaintext"],"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]}}}}}}}"#,
     ));
     out

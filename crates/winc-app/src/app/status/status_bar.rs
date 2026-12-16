@@ -34,9 +34,12 @@ pub enum StatusItem {
     Branch,
     /// 终端面板的开关（终端模块开着时在设置按钮左边）。
     Terminal,
+    /// 另一侧终端面板的开关（该面板中有终端时在终端面板的开关左边）。
+    OtherTerminal,
     /// Git 面板的开关（日志在 Git 面板中时在终端开关左边）。
     GitPanel,
-    /// 连接远端主机的按钮（远程模块开着时在终端开关左边）：点击打开主机面板。
+    /// 连接远端主机的按钮（远程模块开着时在终端开关左边）：点击打开主机面板，打开着远端目录时
+    /// 弹出端口转发的菜单。
     Remote,
     /// 设置按钮（始终在最右边）：点击打开设置。
     Settings,
@@ -67,11 +70,14 @@ impl App {
         if item == StatusItem::Terminal {
             return self.click_terminal_button();
         }
+        if item == StatusItem::OtherTerminal {
+            return self.toggle_other_terminal_dock();
+        }
         if item == StatusItem::GitPanel {
             return self.click_git_panel_button();
         }
         if item == StatusItem::Remote {
-            return self.open_remote_picker();
+            return self.open_remote_status();
         }
         if item == StatusItem::Notices {
             return self.open_notice_history();
@@ -90,7 +96,7 @@ impl App {
             #[cfg(target_os = "macos")]
             crate::macos::check_for_updates(true);
             #[cfg(not(target_os = "macos"))]
-            self.click_update();
+            self.update_now();
             return;
         }
         // 服务器尚未启动时，点击重新弹出启用提示，其他状态弹出服务器菜单。
@@ -99,6 +105,12 @@ impl App {
             && self.reoffer_lsp(id)
         {
             return;
+        }
+        // 只看 Markdown 预览时，开关直接锁定或恢复预览里的编辑。
+        if item == StatusItem::ReadOnly
+            && self.editor.active().is_some_and(|d| d.preview_lockable())
+        {
+            return self.toggle_read_only();
         }
         let Some(&(rect, _)) = self.hits.status.iter().find(|&&(_, i)| i == item) else {
             return;
@@ -117,6 +129,7 @@ impl App {
                 StatusItem::Position
                 | StatusItem::Branch
                 | StatusItem::Terminal
+                | StatusItem::OtherTerminal
                 | StatusItem::GitPanel
                 | StatusItem::Remote
                 | StatusItem::Notices
@@ -130,7 +143,9 @@ impl App {
             target,
             (rect.x - MENU_TITLE_INSET, rect.y),
         );
-        self.align_popup(rect.x, None);
+        // 窗口内的菜单附在状态栏上方，不遮挡状态栏。
+        let bar = self.layout.status;
+        self.align_popup(rect.x, Some((bar.y, bar.bottom())));
     }
 
     /// 执行状态栏菜单中选中的 `command`；`id` 不再是当前文档时忽略。
@@ -165,10 +180,12 @@ impl App {
                 }
             }
             MenuCommand::UseLanguage(i) => {
-                if let Some(&language) = winc_syntax::languages().get(i) {
+                if let Some(&language) = self.editor.languages().get(i) {
                     self.use_language(language);
                     self.update_state(move |state| state.remember_language(language.id));
-                    self.set_extension_language(Some(language));
+                    if winc_syntax::by_id(language.id).is_some() {
+                        self.set_extension_language(Some(language));
+                    }
                 }
             }
             MenuCommand::UsePlainText => {
@@ -178,16 +195,9 @@ impl App {
             MenuCommand::DetectLanguage => {
                 // 先取消扩展名所用的语言，再按文件名识别。
                 self.set_extension_language(None);
-                let name = self
-                    .editor
-                    .active()
-                    .and_then(|d| d.path.as_deref()?.file_name());
-                if let Some(name) = name.and_then(|n| n.to_str()).map(str::to_owned) {
-                    self.use_language(winc_syntax::detect(&name));
-                    // 回到按文件名识别（含首行的 `#!`），现场与备份不再记下语言。
-                    if let Some(doc) = self.editor.active_mut() {
-                        doc.set_language(&name);
-                    }
+                if self.editor.redetect_active_language() {
+                    self.relayout();
+                    self.request_redraw();
                 }
             }
             _ => {}
@@ -262,7 +272,7 @@ impl App {
                 let damaged = doc.encoding == Encoding::Lossy;
                 self.sync_lsp_documents();
                 if self.editor.active().is_some_and(|d| d.id == id) {
-                    self.caches.sticky_cache = None;
+                    self.caches.sticky_cache.clear();
                     self.relayout();
                     self.clamp_scroll();
                     self.ensure_caret_visible();
@@ -285,6 +295,15 @@ impl App {
 
     /// 将当前文档的保存编码改为 `encoding`，并立即保存。
     pub(super) fn save_with_encoding(&mut self, encoding: Encoding) {
+        if self
+            .editor
+            .active()
+            .and_then(|doc| doc.path.as_deref())
+            .is_some_and(|path| self.is_user_config(path))
+            && !self.check_user_config_encoding(encoding)
+        {
+            return;
+        }
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
@@ -309,6 +328,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let (id, size) = (doc.id, doc.indent_size(tab_width));
+            self.convert_large_indentation(id, to_tabs, size);
+            return;
+        }
         match doc.convert_indentation(to_tabs, tab_width) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -332,6 +360,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let id = doc.id;
+            self.convert_large_line_ending(id, eol);
+            return;
+        }
         match doc.change_line_ending(eol) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -350,9 +387,7 @@ impl App {
         if leaves {
             self.set_preview_mode(PreviewMode::Source);
         }
-        if let Some(doc) = self.editor.active_mut() {
-            doc.choose_language(language);
-        }
+        self.editor.choose_active_language(language);
         self.relayout();
         self.request_redraw();
     }
@@ -365,10 +400,10 @@ impl App {
         let name = (self.editor.active())
             .and_then(|doc| winc_editor::file_name(doc.path.as_deref()?))
             .map(String::from);
-        let Some((name, extension)) = name.and_then(|name| {
-            let extension = winc_syntax::unrecognized_extension(&name)?;
-            Some((name, extension))
-        }) else {
+        let Some(extension) = name
+            .as_deref()
+            .and_then(winc_syntax::unrecognized_extension)
+        else {
             return;
         };
         let languages = &mut self.config.extension_languages;
@@ -385,9 +420,7 @@ impl App {
             self.extension_languages_changed();
             self.save_config();
         }
-        if let Some(doc) = self.editor.active_mut() {
-            doc.set_language(&name);
-        }
+        self.editor.redetect_active_language();
     }
 
     /// 按配置 `editor.extensionLanguages` 重新识别语言：没有手动选过语言、扩展名内置规则认不出的
@@ -405,6 +438,12 @@ impl App {
                 doc.set_language(&name);
             }
         }
+        if self.plugins_enabled() {
+            let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
+            for id in ids {
+                self.editor.refresh_file_association(id);
+            }
+        }
         self.relayout();
         self.request_redraw();
     }
@@ -418,39 +457,6 @@ impl App {
         self.relayout();
         self.ensure_caret_visible();
         self.request_redraw();
-    }
-}
-
-impl App {
-    /// 点击状态栏上的更新提示（macOS 以外的平台）：新版本已经准备好时重新启动，正在下载时不
-    /// 处理，否则开始下载安装。不由应用自己更新的安装改为打开下载页，Arch 包和 Scoop 装的提示用
-    /// 各自的命令更新。
-    #[cfg(not(target_os = "macos"))]
-    fn click_update(&mut self) {
-        use crate::updates::Delivery;
-        use crate::winc::UpdateState;
-        let state = self.link.shared.update_state.borrow().clone();
-        match state {
-            UpdateState::Ready(_) => {
-                crate::updates::restart();
-                self.request_quit();
-            }
-            UpdateState::Downloading(..) => {}
-            _ => match crate::updates::delivery() {
-                Some(Delivery::Download) => {
-                    let page = crate::release_notes::downloads(winc_i18n::locale());
-                    if let Err(e) = crate::system::open_url(page) {
-                        self.notify(
-                            NoticeKind::Error,
-                            t!("preview-markdown-link-open-failed", error = e.to_string()),
-                        );
-                    }
-                }
-                Some(Delivery::Pacman) => self.flash(t!("workspace-status-update-pacman")),
-                Some(Delivery::Scoop) => self.flash(t!("workspace-status-update-scoop")),
-                _ => crate::updates::install(),
-            },
-        }
     }
 }
 

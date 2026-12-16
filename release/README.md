@@ -21,8 +21,8 @@ of releasing it again. To retry a failed build, rerun the Release workflow on th
 | `release/macos/` | `package.sh` (app, dmg, appcast), `verify.sh`, and Apple signing setup |
 | `release/linux/` | `package.sh` (AppImage and deb), the glibc baseline (`baseline.*`), pinned packaging tools, desktop entry and AppRun |
 | `release/linux/arch/` | Arch package recipe, repository staging and installer template |
-| `release/windows/` | `package.ps1` (NSIS, MSI, portable zip), `sign.ps1`, `verify.ps1`, installer templates |
-| `release/common/` | Shared by all platforms: version, build config, update signing, asset staging, publication |
+| `release/windows/` | `package.ps1` (NSIS, MSI, portable zip), `sign.ps1`, `signpath.ps1`, `verify.ps1`, installer templates |
+| `release/common/` | Shared by all platforms: version, build config, update signing, remote servers, asset staging, publication |
 
 ## Version and source
 
@@ -55,13 +55,18 @@ approval before the platform builds start, and the Arch repository run waits aga
 | --- | --- |
 | `WINC_UPDATE_PRIVATE_KEY` | Required: contents of a current Sparkle exported key file, base64 encoding a 32-byte Ed25519 seed |
 | `SIGN_AND_NOTARIZE_SCRIPT_URL`, `SIGN_AND_NOTARIZE_BASE_URL`, `SIGN_AND_NOTARIZE_API_TOKEN`, `SIGN_AND_NOTARIZE_HELPER_URL` | Optional external Apple signing provider; configure all four together |
+| `SIGN_AND_NOTARIZE_HTTP_PROXY`, `SIGN_AND_NOTARIZE_HTTPS_PROXY` | Optional proxy URLs for downloading and running the external Apple signing script for both the app and DMG. Set either or both to override `HTTP_PROXY` and `HTTPS_PROXY` respectively, including their lowercase equivalents. |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` | Optional local Apple Developer ID provider; certificate is a base64-encoded P12 |
-| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional Windows Authenticode provider; certificate is a base64-encoded PFX |
+| `SIGNPATH_API_TOKEN` | Optional Windows Authenticode provider via [SignPath](https://signpath.io); pair with `release` environment Variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, and optional `SIGNPATH_SIGNING_POLICY` (defaults to `release-signing`) |
+| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional local Windows Authenticode provider; certificate is a base64-encoded PFX |
 
 The four external signing Secrets already configured for Winc retain their original names and
-meaning. A complete external provider takes priority over local Apple credentials. Partial provider
-configuration fails; with no Apple provider, packages are ad-hoc signed. Without a Windows
-certificate, installers are unsigned. Updater signatures remain mandatory on every platform.
+meaning. A complete external provider takes priority over local Apple credentials, and a complete
+SignPath configuration takes priority over a local Windows PFX certificate (signing `winc.exe` and
+`winc-pty.exe` via the `winc-binaries` artifact configuration before packaging, then signing the
+NSIS and MSI installers via `winc-installers`). Partial provider configuration fails; with no Apple
+provider, packages are ad-hoc signed. Without a Windows signing provider, installers are unsigned.
+Updater signatures remain mandatory on every platform.
 
 `WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
 it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
@@ -85,7 +90,15 @@ version (see below). Neither needs a repository Variable.
 | Windows x86_64 | `windows-x64-setup.exe`, `windows-x64.msi`, `windows-x64-portable.zip` |
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
 
-All packages include the terminal helper. macOS containers use the same final app and retain the
+All packages include the terminal helper. They do not include the remote servers, the programs
+Winc uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
+build records their sizes and SHA-256 (`WINC_REMOTE_SERVERS`, from `release/common/servers.mjs`),
+and they become six release assets of their own, `winc-server-<version>-<system>`
+(`Linux-x86_64`, `Linux-aarch64`, `Darwin-arm64`, `Darwin-x86_64`, `Windows-x86_64`,
+`Windows-aarch64`). When a host lacks the current server, the app looks for it in its install
+location (or `WINC_SERVER_DIR`, for a distribution that packages the servers itself), then in its
+cache, and otherwise downloads that one from the update channel and checks it against the record.
+macOS containers use the same final app and retain the
 macOS 11 minimum. Linux programs are compiled in a manylinux_2_28 image (`release/linux/baseline.sh`),
 so they need glibc 2.28 or newer whatever the runner has; `verify-baseline.sh` fails the build when
 a program needs a newer one, and the deb declares the same version. Each architecture is compiled
@@ -134,8 +147,10 @@ contract between the two:
 
 The app reads `<channel URL>/appcast-<platform>.xml`, and each appcast's download URLs are
 `<channel URL>/<file name>`. To ship a version, deploy its appcasts and the files they list to that
-URL. Appcasts are signed, so winc.si must serve them unchanged. The channel URL is defined once,
-in `channelBase` in `release/common/config.mjs`.
+URL, together with its six `winc-server-<version>-<system>` files. Keep the servers of every
+released version there: an installed version downloads its own servers whenever it meets a new
+kind of host, and cannot connect to one without them. Appcasts are signed, so winc.si must serve
+them unchanged. The channel URL is defined once, in `channelBase` in `release/common/config.mjs`.
 
 The in-app release notes are not part of a channel. The app reads
 `https://winc.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;

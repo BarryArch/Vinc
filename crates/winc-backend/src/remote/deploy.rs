@@ -106,15 +106,47 @@ const UPLOAD_STALL: Duration = Duration::from_secs(60);
 /// 送出，期间看不到进展。
 const SEND_CHUNK: usize = 64 << 10;
 
+/// 取出服务进程内容的函数：远端缺少这一版本、要求上传时才调用；失败时返回给用户看的原因。
+pub type Fetch = Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>;
+
 /// 一个系统上的服务进程。
-#[derive(Clone, Debug)]
+///
+/// 连接时只用到系统、摘要和字节数；内容在远端要求上传时才取出（见 [`Program::fetch`]），远端
+/// 已有这一版本时不读取。
+#[derive(Clone)]
 pub struct Program {
     /// 系统和架构，写法是远端 `uname -s` 与 `uname -m` 的输出以 `-` 相连，例如 `Linux-x86_64`。
     pub system: String,
     /// 内容的摘要，小写十六进制；用作远端的目录名。
     pub digest: String,
-    /// 程序的内容。
-    pub content: Vec<u8>,
+    /// 程序的字节数。
+    pub size: u64,
+    /// 取出程序的内容；取出的字节数须为 [`Program::size`]。
+    pub fetch: Fetch,
+}
+
+impl Program {
+    /// 内容已经在内存中的程序。
+    pub fn with_content(system: String, digest: String, content: Vec<u8>) -> Self {
+        let size = content.len() as u64;
+        let content = Arc::new(content);
+        Self {
+            system,
+            digest,
+            size,
+            fetch: Arc::new(move || Ok(content.to_vec())),
+        }
+    }
+}
+
+impl std::fmt::Debug for Program {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Program")
+            .field("system", &self.system)
+            .field("digest", &self.digest)
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
 }
 
 /// 部署所需的全部内容。
@@ -154,11 +186,7 @@ impl Deploy {
             {
                 return Err(invalid("digest is not lowercase hexadecimal"));
             }
-            words.extend([
-                system.clone(),
-                digest.clone(),
-                program.content.len().to_string(),
-            ]);
+            words.extend([system.clone(), digest.clone(), program.size.to_string()]);
         }
         Ok(words)
     }
@@ -198,7 +226,6 @@ impl Deploy {
         // 与引导脚本相同的检查。
         self.command()?;
         let script = self.windows_script();
-        let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let mut command = ssh(target, options);
         command
             .args(["powershell", "-NoLogo", "-NoProfile", "-NonInteractive"])
@@ -209,7 +236,7 @@ impl Deploy {
                 "Bypass",
                 "-EncodedCommand",
             ])
-            .arg(base64(&utf16));
+            .arg(encode_powershell(&script));
         Ok(command)
     }
 
@@ -227,7 +254,7 @@ impl Deploy {
             .filter(|program| program.system.starts_with("Windows-"))
             .map(|program| {
                 let (system, digest) = (quoted(&program.system), quoted(&program.digest));
-                format!("{system}=@({digest},{})", program.content.len())
+                format!("{system}=@({digest},{})", program.size)
             })
             .collect();
         WINDOWS_SCRIPT
@@ -284,6 +311,12 @@ $r.WaitForExit()
 exit $r.ExitCode
 "#;
 
+/// 返回 PowerShell 接受的 UTF-16LE 命令编码。
+pub fn encode_powershell(script: &str) -> String {
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64(&bytes)
+}
+
 /// 返回 `bytes` 的 Base64 编码（标准字母表，补齐 `=`），PowerShell 的 `-EncodedCommand` 用。
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -315,6 +348,8 @@ pub enum ConnectError {
     /// 子进程没有启动服务进程就结束了，例如登录失败或无法写入上传目录；内容是它的错误输出，
     /// 可能为空。
     Failed(String),
+    /// 没能取出要上传的服务进程（例如下载失败）；内容是给用户看的原因，取出的内容不对时为空。
+    Fetch(String),
     /// 远端要求上传之后，连接 60 秒没有进展：上传卡住，连接已结束。
     TimedOut,
     /// 无法启动子进程，或启动服务进程后交换协议版本失败。
@@ -328,6 +363,7 @@ impl std::fmt::Display for ConnectError {
         match self {
             Self::Unsupported(system) => write!(f, "unsupported remote system: {system}"),
             Self::Windows(_) => f.write_str("the remote host runs Windows"),
+            Self::Fetch(reason) => write!(f, "cannot get the server program: {reason}"),
             Self::Failed(message) if message.is_empty() => f.write_str("connection failed"),
             Self::Failed(message) => f.write_str(message),
             Self::TimedOut => f.write_str("installing the server program timed out"),
@@ -344,6 +380,7 @@ impl std::error::Error for ConnectError {
             Self::Unsupported(_)
             | Self::Windows(_)
             | Self::Failed(_)
+            | Self::Fetch(_)
             | Self::TimedOut
             | Self::Aborted => None,
         }
@@ -504,7 +541,9 @@ impl Connection {
 
         let watch = Watch::new(abort);
         let report = |stage: Stage| {
+            // 取出程序（可能要下载）不算上传卡住：看守从开始上传时才计时。
             match stage {
+                Stage::Fetching => {}
                 Stage::Uploading => watch.arm(),
                 Stage::Starting => watch.disarm(),
             }
@@ -520,7 +559,7 @@ impl Connection {
                 let step = follow(line, &mut input, &mut sending, deploy, &report)?;
                 // 脚本报告的是 Windows 的系统名；登录 shell 由调用方给出。
                 Ok(match step {
-                    Step::Ready(_) => Step::Ready(Host::Windows(shell)),
+                    Step::Ready(_, arch) => Step::Ready(Host::Windows(shell), arch),
                     other => other,
                 })
             }),
@@ -529,8 +568,8 @@ impl Connection {
             return Err(ConnectError::Aborted);
         };
         let mut child = child;
-        let host = match step {
-            Ok(Step::Ready(host)) => host,
+        let (host, arch) = match step {
+            Ok(Step::Ready(host, arch)) => (host, arch),
             Ok(Step::Unsupported(system)) => {
                 abandon(&mut child);
                 return Err(ConnectError::Unsupported(system));
@@ -538,6 +577,10 @@ impl Connection {
             Ok(Step::Windows(shell)) => {
                 abandon(&mut child);
                 return Err(ConnectError::Windows(shell));
+            }
+            Ok(Step::FetchFailed(reason)) => {
+                abandon(&mut child);
+                return Err(ConnectError::Fetch(reason));
             }
             // 读写失败也是因为子进程结束了：上传卡住时由看守结束，否则原因在它的错误输出中。
             Ok(Step::Ended) | Err(_) => {
@@ -552,6 +595,7 @@ impl Connection {
         // 引导阶段已读入缓冲区的内容属于服务进程的应答，连同缓冲区一起交出。
         let mut connection = Self::attach(input, output, Some(child));
         connection.host = host;
+        connection.arch = arch;
         {
             let mut state = abort.0.lock().unwrap_or_else(PoisonError::into_inner);
             if state.aborted {
@@ -576,6 +620,8 @@ impl Connection {
 /// 连接在登录之后经过的阶段；此前是建立网络连接和登录，由 `ssh` 进行。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
+    /// 远端没有这一版本的服务进程，正在取出要上传的程序（本机没有时下载）。
+    Fetching,
     /// 远端没有这一版本的服务进程，正在上传。
     Uploading,
     /// 服务进程即将启动，随后交换协议版本。
@@ -584,12 +630,14 @@ pub enum Stage {
 
 /// 引导阶段的结果。
 enum Step {
-    /// 服务进程即将启动；内容是主机的系统和登录 shell。
-    Ready(Host),
+    /// 服务进程即将启动。内容是主机的系统和登录 shell，以及处理器架构（见 [`arch_name`]）。
+    Ready(Host, Option<&'static str>),
     /// 远端的系统没有对应的服务进程。
     Unsupported(String),
     /// 登录 shell 是 cmd 或 PowerShell 的 Windows 主机：要改用 [`Deploy::windows_ssh_command`]。
     Windows(Shell),
+    /// 没能取出要上传的服务进程；内容是给用户看的原因，字节数不符时为空。
+    FetchFailed(String),
     /// 脚本报告失败，或没有输出就结束了。
     Ended,
 }
@@ -630,34 +678,53 @@ fn follow(
     deploy: &Deploy,
     report: &dyn Fn(Stage),
 ) -> io::Result<Step> {
-    let mut host = Host::Unix;
+    let (mut host, mut arch) = (Host::Unix, None);
     loop {
         let Some(text) = line.as_deref() else {
             return Ok(Step::Ended);
         };
         if let Some(system) = text.strip_prefix("host ") {
-            if system.starts_with("Windows-") {
-                host = Host::Windows(Shell::Posix);
-            }
+            let (name, machine) = system.split_once('-').unzip();
+            host = match name {
+                Some("Darwin") => Host::Macos,
+                Some("Linux") => Host::Linux,
+                Some("Windows") => Host::Windows(Shell::Posix),
+                _ => Host::Unix,
+            };
+            arch = machine.and_then(arch_name);
         } else if let Some(system) = text.strip_prefix("need ") {
             // 脚本只会要求它在参数中找到的系统。
             let Some(program) = deploy.programs.iter().find(|p| p.system == system) else {
                 return Ok(Step::Ended);
             };
+            report(Stage::Fetching);
+            let content = match (program.fetch)() {
+                Ok(content) if content.len() as u64 == program.size => content,
+                Ok(_) => return Ok(Step::FetchFailed(String::new())),
+                Err(reason) => return Ok(Step::FetchFailed(reason)),
+            };
             report(Stage::Uploading);
             // 脚本中途失败时不再读取，写入随之失败；原因由接下来的一行或错误输出说明。
-            let _ = output
-                .write_all(&program.content)
-                .and_then(|()| output.flush());
+            let _ = output.write_all(&content).and_then(|()| output.flush());
         } else if text == "ready" {
             report(Stage::Starting);
-            return Ok(Step::Ready(host));
+            return Ok(Step::Ready(host, arch));
         } else if let Some(system) = text.strip_prefix("unsupported ") {
             return Ok(Step::Unsupported(system.to_owned()));
         } else {
             return Ok(Step::Ended);
         }
         line = read_line(input)?;
+    }
+}
+
+/// 把 `uname -m` 或 Windows 脚本报告的架构名换成 `std::env::consts::ARCH` 的写法，只认
+/// `x86_64` 与 `aarch64` 两种。
+fn arch_name(machine: &str) -> Option<&'static str> {
+    match machine {
+        "x86_64" | "amd64" => Some("x86_64"),
+        "aarch64" | "arm64" => Some("aarch64"),
+        _ => None,
     }
 }
 
@@ -829,11 +896,11 @@ mod tests {
     fn deploy(dir: &str, digest: &str) -> Deploy {
         Deploy {
             dir: dir.to_owned(),
-            programs: vec![Program {
-                system: "Linux-x86_64".to_owned(),
-                digest: digest.to_owned(),
-                content: vec![0; 7],
-            }],
+            programs: vec![Program::with_content(
+                "Linux-x86_64".to_owned(),
+                digest.to_owned(),
+                vec![0; 7],
+            )],
         }
     }
 
@@ -883,21 +950,26 @@ mod tests {
         assert!(matches!(step, Step::Windows(Shell::PowerShell)));
         // POSIX shell：原样输出一行，接着是脚本的输出；脚本先经标准输入送出。
         let (step, sent) = run(b"winc:os=%OS% winc:ps\nwinc:host Linux-x86_64\nwinc:ready\n");
-        assert!(matches!(step, Step::Ready(Host::Unix)));
+        assert!(matches!(step, Step::Ready(Host::Linux, Some("x86_64"))));
         assert_eq!(sent, [SCRIPT.as_bytes(), b"\n"].concat());
+        let (step, _) = run(b"winc:os=%OS% winc:ps\nwinc:host Darwin-arm64\nwinc:ready\n");
+        assert!(matches!(step, Step::Ready(Host::Macos, Some("aarch64"))));
         // Git Bash 等：脚本把系统名归为 Windows，登录 shell 是 POSIX shell。
         let (step, _) = run(b"winc:os=%OS% winc:ps\nwinc:host Windows-x86_64\nwinc:ready\n");
-        assert!(matches!(step, Step::Ready(Host::Windows(Shell::Posix))));
+        assert!(matches!(
+            step,
+            Step::Ready(Host::Windows(Shell::Posix), Some("x86_64"))
+        ));
     }
 
     #[test]
     fn the_windows_script_carries_only_the_windows_programs() {
         let mut deploy = deploy("~/it's here", "0af3");
-        deploy.programs.push(Program {
-            system: "Windows-x86_64".to_owned(),
-            digest: "b1".to_owned(),
-            content: vec![0; 9],
-        });
+        deploy.programs.push(Program::with_content(
+            "Windows-x86_64".to_owned(),
+            "b1".to_owned(),
+            vec![0; 9],
+        ));
         let script = deploy.windows_script();
         assert!(
             script.contains("$p=@{'Windows-x86_64'=@('b1',9)}[$sys]"),
@@ -969,10 +1041,10 @@ mod tests {
             let step = bootstrap(&mut &*script, &mut sent, &deploy, &|_| {}).unwrap();
             (step, sent.split_off(SCRIPT.len() + 1))
         };
-        assert!(matches!(run(b"winc:ready\n"), (Step::Ready(_), sent) if sent.is_empty()));
+        assert!(matches!(run(b"winc:ready\n"), (Step::Ready(..), sent) if sent.is_empty()));
         assert!(matches!(
             run(b"winc:need Linux-x86_64\nwinc:ready\n"),
-            (Step::Ready(_), sent) if sent == [0; 7]
+            (Step::Ready(..), sent) if sent == [0; 7]
         ));
         assert!(matches!(
             run(b"winc:need Linux-x86_64\nwinc:failed\n"),
@@ -998,12 +1070,22 @@ mod tests {
         assert_eq!(stages(b"winc:ready\n"), [Stage::Starting]);
         assert_eq!(
             stages(b"winc:need Linux-x86_64\nwinc:ready\n"),
-            [Stage::Uploading, Stage::Starting]
+            [Stage::Fetching, Stage::Uploading, Stage::Starting]
         );
         assert_eq!(
             stages(b"winc:need Linux-x86_64\nwinc:failed\n"),
-            [Stage::Uploading]
+            [Stage::Fetching, Stage::Uploading]
         );
         assert!(stages(b"winc:unsupported SunOS-sun4v\n").is_empty());
+    }
+
+    /// 取不出要上传的程序（下载失败）时不上传，报告原因。
+    #[test]
+    fn a_program_that_cannot_be_fetched_is_not_uploaded() {
+        let mut deploy = deploy("", "0af3");
+        deploy.programs[0].fetch = Arc::new(|| Err("offline".to_owned()));
+        let script: &[u8] = b"winc:need Linux-x86_64\n";
+        let step = bootstrap(&mut &*script, &mut Vec::new(), &deploy, &|_| {}).unwrap();
+        assert!(matches!(step, Step::FetchFailed(reason) if reason == "offline"));
     }
 }

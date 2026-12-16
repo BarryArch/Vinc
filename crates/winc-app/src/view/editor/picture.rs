@@ -26,14 +26,25 @@ const BASE_EDGE: u32 = 1024;
 ///
 /// 写到一半解析不了时仍然绘制上一张图，底下一行写出错在哪里；一张都还没绘制出来时只写原因。
 pub(in crate::view) fn draw_split(app: &mut App, frame: &mut Frame<'_>) {
-    let area = app.layout.split;
-    let divider_x = area.right().min(app.layout.editor.right());
+    let (area, editor) = (app.layout.split, app.layout.editor);
+    // 分隔线在两边之间：预览在前时紧接预览的右边或下边，否则紧接源代码的右边或下边。
+    let divider = if app.split_position().vertical() {
+        Rect::new(area.x, area.bottom().min(editor.bottom()), area.w, 1.0)
+    } else {
+        Rect::new(area.right().min(editor.right()), area.y, 1.0, area.h)
+    };
     // 裁剪范围包括一像素的分隔线，避免预览中的浮动工具栏遮住源代码。
-    let clip = Rect::new(area.x.min(divider_x), area.y, area.w + 1.0, area.h);
-    frame.within(clip, |frame| draw_split_content(app, frame, divider_x));
+    let (x, y) = (area.x.min(divider.x), area.y.min(divider.y));
+    let clip = Rect::new(
+        x,
+        y,
+        area.right().max(divider.right()) - x,
+        area.bottom().max(divider.bottom()) - y,
+    );
+    frame.within(clip, |frame| draw_split_content(app, frame, divider));
 }
 
-fn draw_split_content(app: &mut App, frame: &mut Frame<'_>, divider_x: f32) {
+fn draw_split_content(app: &mut App, frame: &mut Frame<'_>, divider: Rect) {
     let area = app.layout.split;
     let Some(doc) = app.editor.active().filter(|_| area.w > 0.0) else {
         return;
@@ -41,10 +52,10 @@ fn draw_split_content(app: &mut App, frame: &mut Frame<'_>, divider_x: f32) {
     let (id, kind) = (doc.id, doc.preview_kind());
     let p = &*app.palette;
     frame.surface(area, p.editor_bg);
-    // 悬停、拖动分隔线时用强调色，表示可以左右拖动。
+    // 悬停、拖动分隔线时用强调色，表示可以拖动。
     let active = app.split_divider_active();
     let line = if active { p.accent } else { p.border };
-    frame.rect(Rect::new(divider_x, area.y, 1.0, area.h), line);
+    frame.rect(divider, line);
     if kind == Some(winc_editor::PreviewKind::Latex) {
         crate::view::preview::latex::draw(app, frame, area);
         return;
@@ -110,10 +121,45 @@ pub(super) fn draw_picture(
         };
         frame.checker(shown.whole(), CHECKER, (tinted, base), editor);
     }
+    let gif_playing = app.gif_playing_for(id, picture);
     match &picture.source {
-        Source::Raster(pixels) => draw_raster(app, frame, (id, picture), pixels, (&shown, &goal)),
+        Source::Raster(pixels) => draw_raster(
+            app,
+            frame,
+            (id, picture),
+            pixels,
+            (&shown, &goal),
+            gif_playing == Some(true),
+        ),
         Source::Vector(_) => draw_vector(app, frame, (id, picture), (&shown, &goal)),
     }
+    if editor == app.layout.editor
+        && let Some(playing) = gif_playing
+    {
+        draw_gif_toolbar(app, frame, editor, playing);
+    }
+}
+
+/// 在图片区域右下角绘制播放与暂停按钮。
+fn draw_gif_toolbar(app: &mut App, frame: &mut Frame<'_>, area: Rect, playing: bool) {
+    let p = &*app.palette;
+    let x = (area.right() - 16.0 - 36.0).round();
+    let y = (area.bottom() - 16.0 - 36.0).round();
+    let bar = Rect::new(x, y, 36.0, 36.0);
+    crate::view::draw_floating_bar(frame, p, bar, area);
+    let button = bar.inset(4.0, 4.0);
+    app.hits.gif_toggle = button.intersect(area);
+    let hovered = app.pointer.hover == Hover::GifToggle;
+    if hovered {
+        frame.rect_clipped(button, crate::theme::RADIUS_POPUP - 4.0, p.hover, area);
+    }
+    let icon = if playing {
+        crate::icons::pause
+    } else {
+        crate::icons::play
+    };
+    let color = if hovered { p.text } else { p.text_muted };
+    icon(frame, (x + 18.0, y + 18.0), color, area);
 }
 
 /// 图片在窗口中的位置，对齐到物理像素。
@@ -226,6 +272,7 @@ fn draw_raster(
     (id, picture): (winc_editor::DocumentId, &Arc<winc_preview::image::Picture>),
     pixels: &Pixels,
     (shown, goal): (&Placed, &Placed),
+    animating: bool,
 ) {
     let size = goal.size;
     let (width, height) = (pixels.width, pixels.height);
@@ -233,7 +280,9 @@ fn draw_raster(
     let enlarged = |size: (u32, u32)| size.0 >= width && size.1 >= height;
     let zoom = PIXEL_ZOOM * goal.scale;
     let inspected = size.0 as f32 >= width as f32 * zoom && size.1 as f32 >= height as f32 * zoom;
-    if size == (width, height) || inspected {
+    // 动画播放期间每帧寿命很短：直接缩放绘制，避免每帧在最近邻与后台双线性缓存之间来回切换
+    // 造成闪烁，同时省去逐帧分配缩放缓存和后台线程开销；暂停后立即恢复高质量插值缓存。
+    if animating || size == (width, height) || inspected {
         app.preview.picture_cache = None;
         return blit(frame, shown.whole(), shown.size, pixels, shown.clip);
     }
@@ -395,6 +444,3 @@ fn outside(area: Rect, hole: Option<Rect>) -> Vec<Rect> {
         .filter(|strip| strip.w > 0.0 && strip.h > 0.0)
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

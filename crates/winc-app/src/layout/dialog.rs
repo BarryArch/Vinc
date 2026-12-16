@@ -26,8 +26,8 @@ pub const REBASE_PILL_W: f32 = 84.0;
 const REBASE_ROWS: usize = 10;
 /// 交互式变基信息框的高度（逻辑像素）：容纳约四行文字。
 const REBASE_MESSAGE_H: f32 = 84.0;
-/// 编辑提交说明的信息框高度（逻辑像素）：容纳约六行文字。
-const REWORD_MESSAGE_H: f32 = 124.0;
+/// 编辑提交说明的信息框高度（逻辑像素）：容纳约十行文字，常见的提交说明无需滚动。
+const REWORD_MESSAGE_H: f32 = 212.0;
 /// 交互式变基上移、下移按钮的边长（逻辑像素）。
 const REBASE_MOVE: f32 = 28.0;
 
@@ -66,6 +66,8 @@ pub enum DialogPart {
     NewWindow,
     /// 新建分支的「创建后签出」。
     Checkout,
+    /// 新建分支的「跟踪所选远程分支」。
+    Track,
 }
 
 /// 新建工作树对话框的整套几何；绘制、悬停和点击都从这里取位置。
@@ -443,6 +445,54 @@ impl DialogLayout {
             rect.h - 4.0,
         );
         layout.location = Some((rect, change));
+        layout
+    }
+
+    /// 计算从 Git 安装插件对话框的几何：上方左对齐标签 + 全宽输入框，紧凑对称。
+    pub fn plugin_git_form(window: Rect, confirm_w: f32) -> Self {
+        let w = 460.0_f32.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
+        let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
+        let x = SETTINGS_PAD;
+        let header = Rect::new(0.0, 0.0, w, SETTINGS_HEADER);
+        let close = Rect::new(
+            w - 12.0 - BUTTON,
+            (SETTINGS_HEADER - BUTTON) / 2.0,
+            BUTTON,
+            BUTTON,
+        );
+        let label = Rect::new(x, header.bottom(), inner, 18.0);
+        let field = Rect::new(x, label.bottom() + 6.0, inner, DIALOG_FIELD_H);
+        let y = field.bottom() + 18.0;
+        let confirm = Rect::new(
+            x + inner - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let cancel = Rect::new(
+            confirm.x - 8.0 - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let h = confirm.bottom() + SETTINGS_PAD;
+        let room = (window.h - h).max(0.0);
+        let (dx, dy) = (
+            (window.x + (window.w - w) / 2.0).round(),
+            (window.y + room * 0.42).round(),
+        );
+        let at = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+        let mut layout = DialogLayout {
+            card: at(Rect::new(0.0, 0.0, w, h)),
+            header: at(header),
+            close: at(close),
+            labels: vec![at(label)],
+            branch: at(field),
+            cancel: at(cancel),
+            confirm: at(confirm),
+            ..DialogLayout::default()
+        };
+        layout.widen_confirm(confirm_w);
         layout
     }
 

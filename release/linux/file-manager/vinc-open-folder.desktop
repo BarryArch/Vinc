@@ -9,5 +9,7 @@ X-KDE-Priority=TopLevel
 [Desktop Action openInWinc]
 Name=Open in Vinc
 Name[zh_CN]=在 Vinc 中打开
+Name[zh_TW]=在 Winc 中開啟
+Name[zh_HK]=在 Winc 中開啟
 Icon=vinc
 Exec=vinc %F

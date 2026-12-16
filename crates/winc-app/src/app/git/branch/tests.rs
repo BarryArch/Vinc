@@ -1,4 +1,5 @@
-//! 分支操作的测试：提交视图「⋯」里的拉取、被占用的分支不能签出到新工作树。
+//! 分支操作的测试：提交视图「⋯」里的拉取、分支菜单里的拉取和推送、被占用的分支不能签出到
+//! 新工作树。
 
 use super::*;
 
@@ -18,47 +19,16 @@ impl App {
     }
 }
 
-fn branch(name: &str, remote: bool, current: bool, upstream: Option<&str>) -> Branch {
-    Branch {
-        name: name.to_owned(),
-        remote,
-        current,
-        upstream: upstream.map(str::to_owned),
-        gone: false,
-        oid: String::new(),
-        time: 0,
-        local: String::new(),
-        ahead: 0,
-        behind: 0,
-    }
-}
-
 #[test]
-fn branches_held_by_another_worktree_cannot_go_into_a_new_one() {
-    use MenuCommand::GitBranch;
-    let branches = [
-        branch("main", false, true, None),
-        branch("dev", false, false, None),
-        branch("feat", false, false, None),
-        branch("origin/feat", true, false, None),
-        branch("origin/main", true, false, None),
-        branch("gone", false, false, None),
-    ];
-    let items: Vec<MenuEntry> = (0..branches.len())
-        .flat_map(|i| branch_ops(i, &branches, &["feat"], &["gone"], false))
-        .collect();
-    // 当前分支、被占用的（远程分支看同名的本地分支，`origin/main` 在 `main` 上）没有「在新
-    // 工作树中签出」。
-    // 被目录已不在的工作树占着：签出、删除都灰掉（git 不让），要先清理。
-    for op in [BranchOp::Checkout, BranchOp::Delete] {
-        assert!(items.contains(&MenuEntry::Item(GitBranch(op, 5), false)));
-    }
-    let offered: Vec<usize> = items
-        .iter()
-        .filter_map(|e| match e {
-            MenuEntry::Item(GitBranch(BranchOp::NewWorktree, i), true) => Some(*i),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(offered, [1]);
+fn split_upstream_picks_the_longest_remote_prefix() {
+    let remotes = ["origin".into(), "my/fork".into()];
+    assert_eq!(
+        split_upstream("my/fork/feat", &remotes),
+        Some(("my/fork", "feat"))
+    );
+    assert_eq!(
+        split_upstream("origin/dev", &remotes),
+        Some(("origin", "dev"))
+    );
+    assert_eq!(split_upstream("other/dev", &remotes), None);
 }

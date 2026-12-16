@@ -36,6 +36,8 @@ pub(crate) enum Hit {
     LanguageServer(crate::app::lsp::CompletionRow),
     /// 当前缓冲区中出现过的词。
     Word(String),
+    /// 片段制表位的可选文本。
+    SnippetChoice(String),
 }
 
 /// 补全的对象：链接地址，或 `/` 之后的命令名。
@@ -47,6 +49,8 @@ pub(crate) enum Kind {
     LanguageServer,
     /// 当前缓冲区中的词。
     Word,
+    /// 片段制表位的选项。
+    SnippetChoice,
 }
 
 /// 补全地址的状态。
@@ -58,6 +62,8 @@ pub(crate) struct Suggest {
     pub(crate) hits: Vec<Hit>,
     /// 选中的一项。
     pub(crate) selected: usize,
+    /// 按 ↓ 离开快捷网格时所在的列，按 ↑ 回到网格时回到这一列。
+    grid_column: usize,
     /// 算出 `hits` 时的依据：已输入的地址和文件表的文件数；变了才重新筛选。
     basis: Option<(String, u64)>,
     /// 当前补全的查询：列表行中匹配的字符高亮。
@@ -78,13 +84,33 @@ pub(crate) struct Suggest {
     listed: folder::Listed,
 }
 
+impl Suggest {
+    /// 顶部是否展示 11 格快捷网格（2 行 × 6 列）：`/` 写作命令列表且尚未输入筛选词时激活。
+    pub(crate) fn quick_strip(&self) -> bool {
+        matches!(self.at, Some((_, _, Kind::Command)))
+            && self
+                .basis
+                .as_ref()
+                .is_some_and(|(query, _)| query.is_empty())
+            && self.hits.len() >= super::slash::QUICK_COUNT
+    }
+}
+
 impl App {
     /// 每帧绘制之前调用：光标在链接地址里输入时列出文件，离开地址时收起。
     pub(in crate::app) fn track_suggest(&mut self) {
+        if matches!(
+            self.preview.markdown.suggest.at,
+            Some((_, _, Kind::SnippetChoice))
+        ) {
+            return;
+        }
         let now = self.editor.active().map(|d| (d.id, d.revision));
         if let Some((id, _, Kind::LanguageServer)) = self.preview.markdown.suggest.at {
             if now.is_some_and(|(active, _)| active == id)
-                && self.editor.active().is_some_and(|doc| doc.lsp_attached())
+                && self.editor.active().is_some_and(|doc| {
+                    doc.lsp_attached() || self.snippets_for_language(doc.highlighter.language().id)
+                })
                 && self.focus == Focus::Editor
             {
                 return;
@@ -138,7 +164,7 @@ impl App {
         let refiltered = old.is_some_and(|(query, _)| *query != basis.0);
         let mut unread = None;
         let hits = match kind {
-            Kind::LanguageServer | Kind::Word => return,
+            Kind::LanguageServer | Kind::Word | Kind::SnippetChoice => return,
             Kind::Command => self.command_hits(&basis.0),
             Kind::Link(Target::Anchor) => self.heading_hits(&basis.0),
             Kind::Link(link) => match folder::split(&basis.0) {
@@ -446,27 +472,18 @@ impl App {
             return false;
         }
         // `Ctrl-J` / `Ctrl-K` 与上下方向键相同；`Ctrl-J` 在部分平台上产生换行字符。
-        let nav = if ctrl {
-            match base {
-                "j" => Some(true),
-                "k" => Some(false),
+        if ctrl {
+            let down = match base {
+                "j" => true,
+                "k" => false,
                 _ => match key {
-                    Key::Character(c) if c == "\n" || c == "\r" => Some(true),
-                    Key::Named(NamedKey::Enter) => Some(true),
-                    _ => None,
+                    Key::Character(c) if c == "\n" || c == "\r" => true,
+                    Key::Named(NamedKey::Enter) => true,
+                    _ => return false,
                 },
-            }
-        } else {
-            match key {
-                Key::Named(NamedKey::ArrowDown) => Some(true),
-                Key::Named(NamedKey::ArrowUp) => Some(false),
-                _ => None,
-            }
-        };
-        if let Some(down) = nav {
+            };
             let step = if down { 1 } else { n - 1 };
             suggest.selected = (suggest.selected + step) % n;
-            // 选中项移出可见范围时滚动列表。
             let (selected, shown) = (suggest.selected, SUGGEST_VISIBLE.min(n));
             suggest.first = suggest
                 .first
@@ -475,10 +492,65 @@ impl App {
             self.request_redraw();
             return true;
         }
-        if ctrl {
-            return false;
-        }
+        let quick = suggest.quick_strip();
+        let quick_n = super::slash::QUICK_COUNT;
+        let cols = crate::app::GRID_COLS;
         match key {
+            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                if quick && suggest.selected < quick_n =>
+            {
+                let right = matches!(key, Key::Named(NamedKey::ArrowRight));
+                let step = if right { 1 } else { quick_n - 1 };
+                suggest.selected = (suggest.selected + step) % quick_n;
+            }
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) if quick => {
+                let down = matches!(key, Key::Named(NamedKey::ArrowDown));
+                let list_len = n - quick_n;
+                let shown = SUGGEST_VISIBLE.min(list_len);
+                if down {
+                    if suggest.selected < quick_n {
+                        if let Some(below) = crate::app::grid_below(suggest.selected, quick_n) {
+                            suggest.selected = below;
+                        } else if list_len > 0 {
+                            suggest.grid_column = suggest.selected % cols;
+                            suggest.selected = quick_n;
+                            suggest.first = 0;
+                        } else {
+                            suggest.selected = 0;
+                        }
+                    } else if suggest.selected + 1 < n {
+                        suggest.selected += 1;
+                        let row = suggest.selected - quick_n;
+                        suggest.first = suggest.first.min(row).max((row + 1).saturating_sub(shown));
+                    } else {
+                        suggest.selected = 0;
+                        suggest.first = 0;
+                    }
+                } else if suggest.selected < cols {
+                    suggest.selected = n - 1;
+                    suggest.first = list_len.saturating_sub(shown);
+                } else if suggest.selected < quick_n {
+                    suggest.selected -= cols;
+                } else if suggest.selected == quick_n {
+                    suggest.selected = crate::app::grid_from_below(suggest.grid_column, quick_n);
+                    suggest.first = 0;
+                } else {
+                    suggest.selected -= 1;
+                    let row = suggest.selected - quick_n;
+                    suggest.first = suggest.first.min(row).max((row + 1).saturating_sub(shown));
+                }
+            }
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) => {
+                let down = matches!(key, Key::Named(NamedKey::ArrowDown));
+                let step = if down { 1 } else { n - 1 };
+                suggest.selected = (suggest.selected + step) % n;
+                // 选中项移出可见范围时滚动列表。
+                let (selected, shown) = (suggest.selected, SUGGEST_VISIBLE.min(n));
+                suggest.first = suggest
+                    .first
+                    .min(selected)
+                    .max((selected + 1).saturating_sub(shown));
+            }
             Key::Named(NamedKey::Enter | NamedKey::Tab) => {
                 let selected = suggest.selected;
                 self.accept_suggest(selected);
@@ -511,13 +583,18 @@ impl App {
         if !over {
             return false;
         }
-        if n <= SUGGEST_VISIBLE {
+        let list_len = if suggest.quick_strip() {
+            n - super::slash::QUICK_COUNT
+        } else {
+            n
+        };
+        if list_len <= SUGGEST_VISIBLE {
             return true;
         }
         let Some(row) = self
             .hits
             .suggest
-            .first()
+            .last()
             .map(|(r, _)| r.h)
             .filter(|h| *h > 0.0)
         else {
@@ -527,7 +604,7 @@ impl App {
         let steps = (suggest.wheel / row).trunc();
         suggest.wheel -= steps * row;
         let first = suggest.first as isize + steps as isize;
-        suggest.first = first.clamp(0, (n - SUGGEST_VISIBLE) as isize) as usize;
+        suggest.first = first.clamp(0, (list_len - SUGGEST_VISIBLE) as isize) as usize;
         self.request_redraw();
         true
     }
@@ -543,6 +620,10 @@ impl App {
             return;
         };
         let hit = hit.clone();
+        if let Hit::SnippetChoice(text) = hit {
+            self.accept_snippet_choice(text);
+            return;
+        }
         if let Hit::LanguageServer(row) = hit {
             self.accept_lsp_completion(row.index);
             return;
@@ -607,7 +688,7 @@ impl App {
                 format!("{typed}{name}{}", if *folder { "/" } else { "" })
             }
             Hit::Heading(_, _, slug) => format!("#{slug}"),
-            Hit::Command(_) | Hit::LanguageServer(..) | Hit::Word(_) => return,
+            Hit::Command(_) | Hit::LanguageServer(..) | Hit::Word(_) | Hit::SnippetChoice(_) => return,
         };
         let open = matches!(hit, Hit::Entry(_, _, true));
         let caret = doc.selection.head.min(rope.len_chars());

@@ -1,73 +1,26 @@
   1 | # Qt project file
-    | ^^^^^^^^^^^^^^^^^ comment
   2 | TEMPLATE = app
-    | ^^^^^^^^ variable
-    |          ^ separator
-    |            ^^^ builtin
   3 | TARGET = FSysServJson
-    | ^^^^^^ variable
-    |        ^ separator
   4 | 
   5 | QT += core gui widgets sql xml concurrent
-    | ^^ variable
-    |    ^^ separator
-    |       ^^^^ builtin
-    |            ^^^ builtin
-    |                ^^^^^^^ builtin
-    |                        ^^^ builtin
-    |                            ^^^ builtin
-    |                                ^^^^^^^^^^ builtin
   6 | CONFIG += c++17 console
-    | ^^^^^^ variable
-    |        ^^ separator
-    |              ^^ number
   7 | CONFIG -= app_bundle
-    | ^^^^^^ variable
-    |        ^^ separator
   8 | 
   9 | win32 {
-    | ^^^^^ keyword
  10 |     DEFINES += WIN32 _UNICODE UNICODE
-    |     ^^^^^^^ variable
-    |             ^^ separator
  11 |     LIBS += -luser32
-    |     ^^^^ variable
-    |          ^^ separator
  12 | } else:unix {
-    |   ^^^^ keyword
-    |       ^ separator
-    |        ^^^^ keyword
  13 |     DEFINES += Q_OS_UNIX
-    |     ^^^^^^^ variable
-    |             ^^ separator
  14 | }
  15 | 
  16 | INCLUDEPATH += $$PWD/include $$PWD/../sdk
-    | ^^^^^^^^^^^ variable
-    |             ^^ separator
-    |                ^^^^^ variable
-    |                              ^^^^^ variable
  17 | SOURCES += \
-    | ^^^^^^^ variable
-    |         ^^ separator
  18 |     main.cpp \
  19 |     $$files(src/*.cpp)
-    |     ^^^^^^^ function
  20 | HEADERS += $$PWD/include/app.h
-    | ^^^^^^^ variable
-    |         ^^ separator
-    |            ^^^^^ variable
  21 | 
  22 | !exists($$PWD/config.ini) {
-    | ^ separator
-    |  ^^^^^^ function
-    |         ^^^^^ variable
  23 |     message("no config: $$PWD/config.ini")
-    |     ^^^^^^^ function
-    |             ^^^^^^^^^^^^ string
-    |                         ^^^^^ variable
-    |                              ^^^^^^^^^^^^ string
  24 | }
  25 | 
  26 | include(vendor/vendor.pri)
-    | ^^^^^^^ function

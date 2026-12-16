@@ -86,10 +86,10 @@ pub struct ModuleFx {
     pub terminal: Presence,
     /// 状态栏右端连接远端主机的按钮，随远程模块出现、消失。
     pub remote: Presence,
+    /// 状态栏右端另一侧终端面板的开关：该面板中有终端时出现。
+    pub other_terminal: Presence,
     /// 状态栏右端的 Git 面板开关：Git 模块开着、有仓库且日志在 Git 面板中时出现。
     pub git_panel: Presence,
-    /// 状态栏右端错过提示的提醒：有未经查看即收起的警告或出错时出现。
-    pub notices: Presence,
     /// 设置分类栏中的「Git」一项，随 Git 模块出现、消失。
     pub git: Presence,
     /// 设置分类栏中的「语言服务器」一项，随语言服务器模块出现、消失。
@@ -114,8 +114,8 @@ impl ModuleFx {
         self.commit_tab.moving()
             || self.terminal.moving()
             || self.remote.moving()
+            || self.other_terminal.moving()
             || self.git_panel.moving()
-            || self.notices.moving()
             || self.git.moving()
             || self.lsp.moving()
             || self.branch.moving()
@@ -134,8 +134,8 @@ impl App {
         let remote = self.remote_enabled();
         let git = self.git_enabled();
         let lsp = self.lsp_enabled();
+        let other_terminal = self.other_terminal_button();
         let git_panel = self.git_panel_button();
-        let notices = self.notices.missed().is_some();
         let branch = self.git.status.as_ref().is_some_and(|s| s.head.is_some());
         let preview = self.editor.active().is_some_and(|d| d.can_preview());
         let browser = self.browser_page().is_some();
@@ -144,8 +144,8 @@ impl App {
         let changed = fx.commit_tab.shown != commit
             || fx.terminal.shown != terminal
             || fx.remote.shown != remote
+            || fx.other_terminal.shown != other_terminal
             || fx.git_panel.shown != git_panel
-            || fx.notices.shown != notices
             || fx.git.shown != git
             || fx.lsp.shown != lsp
             || fx.branch.shown != branch
@@ -163,8 +163,8 @@ impl App {
         fx.commit_tab.track(commit, clock);
         fx.terminal.track(terminal, clock);
         fx.remote.track(remote, clock);
+        fx.other_terminal.track(other_terminal, clock);
         fx.git_panel.track(git_panel, clock);
-        fx.notices.track(notices, clock);
         fx.git.track(git, clock);
         fx.lsp.track(lsp, clock);
         fx.branch.track(branch, clock);

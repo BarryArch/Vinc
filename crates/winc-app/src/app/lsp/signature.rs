@@ -34,6 +34,8 @@ struct Caret {
 /// 签名帮助的可见结果和待处理的输入。
 #[derive(Default)]
 pub(super) struct SignatureState {
+    /// 提供当前签名的服务器唤醒标识。
+    pub(super) wake: u64,
     /// 上一次观察到的光标。
     last: Option<Caret>,
     /// 当前调用的左括号位置。
@@ -70,10 +72,12 @@ impl App {
                 old.is_some_and(|old| old.doc == position.doc && old.revision != position.revision);
             let retrigger =
                 self.lsp.signature.call.is_some() && old.is_some_and(|old| old.doc == position.doc);
-            let caps = self.lsp_caps()?;
-            let options = caps.interactive.signature.as_ref()?;
+            if !self.lsp_any(|caps| caps.interactive.signature.is_some()) {
+                return None;
+            }
             let doc = self.editor.active()?;
             let rope = doc.text().rope()?;
+            // 任一服务器声明的触发字符都可以触发，请求交给第一个支持签名帮助的服务器。
             let trigger = position
                 .head
                 .checked_sub(1)
@@ -81,8 +85,12 @@ impl App {
                 .filter(|ch| {
                     let matches = |item: &String| item.as_str() == ch.encode_utf8(&mut [0; 4]);
                     typed
-                        && (options.triggers.iter().any(matches)
-                            || retrigger && options.retriggers.iter().any(matches))
+                        && self.lsp_any(|caps| {
+                            caps.interactive.signature.as_ref().is_some_and(|options| {
+                                options.triggers.iter().any(matches)
+                                    || retrigger && options.retriggers.iter().any(matches)
+                            })
+                        })
                 });
             let call = if (retrigger || trigger.is_some()) && doc.selection.is_empty() {
                 enclosing_call(rope, position.head)
@@ -114,7 +122,8 @@ impl App {
             return Some(due);
         }
         self.lsp.signature.due = None;
-        self.request_lsp(Feature::Signature, |doc, caps| {
+        self.request_lsp(Feature::Signature, move |doc, caps| {
+            caps.interactive.signature.as_ref()?;
             let position = caps
                 .encoding
                 .position(doc.text().rope()?, doc.selection.head)?;
@@ -146,7 +155,7 @@ impl App {
     }
 
     /// 保存签名及活动参数的说明。
-    pub(super) fn lsp_signature_result(&mut self, signature: Option<Signature>) {
+    pub(super) fn lsp_signature_result(&mut self, wake: u64, signature: Option<Signature>) {
         let Some(signature) = signature else {
             self.dismiss_lsp_signature();
             return;
@@ -155,6 +164,7 @@ impl App {
         if state.call.is_none() {
             return;
         }
+        state.wake = wake;
         state.parameter = signature.parameter;
         state.lines = vec![HoverLine::code(signature.label, None, true)];
         if let Some(description) = signature.documentation {

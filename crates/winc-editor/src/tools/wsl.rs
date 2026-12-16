@@ -297,6 +297,12 @@ pub(crate) fn login_path(distro: &str) -> Option<String> {
     })
 }
 
+/// 忘记记下的发行版 `distro` 的用户 `PATH`，下一次 [`login_path`] 重新查询。
+pub(crate) fn forget_login_path(distro: &str) {
+    let mut paths = LOGIN_PATHS.lock().unwrap_or_else(PoisonError::into_inner);
+    paths.retain(|(name, _)| name != distro);
+}
+
 /// 让 `command`（`wsl.exe`）在 `path` 下运行随后的 shell 脚本和参数；`path` 是 `None` 时由登录
 /// shell 提供 `PATH`。
 fn enter_shell(command: &mut Command, path: Option<&str>) {
@@ -338,17 +344,22 @@ pub fn from_distro(distro: &str, path: PathBuf) -> PathBuf {
     }
 }
 
-/// 在发行版 `distro` 中查找程序 `name` 的绝对路径；未找到或查询失败时返回 `None`。
-pub(crate) fn find_program(distro: &str, path: Option<&str>, name: &str) -> Option<PathBuf> {
+/// 在发行版 `distro` 中按 `path`（`None` 时由登录 shell 决定）依次查找程序 `names`，返回各自
+/// 在发行版内的路径，找不到的为 `None`；只启动一次进程。无法查询时返回 `None`。
+pub(crate) fn find_programs(
+    distro: &str,
+    path: Option<&str>,
+    names: &[String],
+) -> Option<Vec<Option<PathBuf>>> {
     let mut command = Command::new("wsl.exe");
     enter(&mut command, distro);
     enter_shell(&mut command, path);
-    command.args([r#"command -v "$0""#, name]);
+    command.args([crate::host::FIND_PROGRAMS, "sh"]).args(names);
     let output = process::run(&mut command, Vec::new(), QUERY_TIMEOUT, &Cancel::default()).ok()?;
     output
         .status
         .success()
-        .then(|| linux_program(&output.stdout))
+        .then(|| linux_programs(&output.stdout, names.len()))
         .flatten()
 }
 
@@ -374,14 +385,13 @@ pub(crate) fn watch_command(place: &Location, helper: &Path) -> Command {
     command
 }
 
-/// 从 `command -v` 的输出中取出发行版内的程序路径。
+/// 从 [`crate::host::FIND_PROGRAMS`] 的输出中取出 `count` 个发行版内的程序路径。
 ///
-/// 启动脚本可能输出其他内容，结果在最后一行。`/mnt/` 下的是 WSL 从 Windows 的 `PATH` 带来的 Windows
-/// 程序，它们无法处理发行版内的路径，按未找到处理。
-fn linux_program(output: &[u8]) -> Option<PathBuf> {
-    let text = String::from_utf8_lossy(output);
-    let last = text.lines().next_back()?.trim();
-    (last.starts_with('/') && !last.starts_with("/mnt/")).then(|| PathBuf::from(last))
+/// `/mnt/` 下的是 WSL 从 Windows 的 `PATH` 带来的 Windows 程序，它们无法处理发行版内的路径，
+/// 按未找到处理。
+fn linux_programs(output: &[u8], count: usize) -> Option<Vec<Option<PathBuf>>> {
+    let linux = |path: &str| path.starts_with('/') && !path.starts_with("/mnt/");
+    crate::host::found_programs(output, count, linux)
 }
 
 /// `path` 所在的位置当前能否访问：发行版中的路径取决于发行版的根目录，其他路径总是返回 `true`。

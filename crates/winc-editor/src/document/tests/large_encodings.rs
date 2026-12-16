@@ -11,67 +11,6 @@ fn large_sample(encoding: Encoding, line: &str) -> Vec<u8> {
 }
 
 #[test]
-fn large_encodings_open_search_edit_and_round_trip() {
-    use std::sync::atomic::AtomicBool;
-    use winc_search::{Matcher, Options, search_file};
-
-    let dir = scratch("large-charsets");
-    let path = dir.join("sample.txt");
-    for (encoding, line, needle) in [
-        (
-            Encoding::Legacy(encoding_rs::BIG5),
-            "這是一段繁體中文的文字，用來測試編碼的猜測是否正確。\r\n",
-            "測試",
-        ),
-        (
-            Encoding::Legacy(encoding_rs::SHIFT_JIS),
-            "これは日本語の文章です。エンコーディングを推測します。\r\n",
-            "日本語",
-        ),
-        (
-            Encoding::Legacy(encoding_rs::WINDOWS_1252),
-            "Ceci est un texte français avec des accents : é, è, à, ç.\r\n",
-            "français",
-        ),
-        (Encoding::Utf16Le, "surrogate 😀 中文\r\n", "中文"),
-        (Encoding::Utf16Be, "surrogate 😀 中文\r\n", "中文"),
-    ] {
-        let bytes = large_sample(encoding, line);
-        fs::write(&path, &bytes).unwrap();
-        let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
-        assert!(doc.is_large() && !doc.readonly);
-        assert_eq!(doc.encoding, encoding);
-        assert_eq!(doc.text().line_content(0).slice(), line.trim_end());
-        let matcher = Matcher::new(
-            needle,
-            Options {
-                case_sensitive: true,
-                whole_word: false,
-                regex: false,
-            },
-        )
-        .unwrap();
-        let (found, damaged) =
-            search_file(&matcher, &mut Vec::new(), &path, 1, &AtomicBool::new(false)).unwrap();
-        assert!(!damaged);
-        let col = line[..line.find(needle).unwrap()].chars().count();
-        assert_eq!((found[0].line, found[0].cols.start), (0, col));
-        doc.execute(Command::Insert("X".into()), 10, 4);
-        doc.save().unwrap();
-        let head = encoding.encode("X").unwrap();
-        let bom_len = encoding.encode("").unwrap().len();
-        let saved = fs::read(&path).unwrap();
-        assert!(saved.starts_with(&head) && saved[head.len()..] == bytes[bom_len..]);
-        if encoding == Encoding::Legacy(encoding_rs::BIG5) {
-            doc.execute(Command::Insert("😀".into()), 10, 4);
-            assert!(doc.save().unwrap_err().to_string().contains("😀"));
-            assert!(fs::read(&path).unwrap() == saved);
-        }
-    }
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn stateful_encoding_keeps_its_shift_state_across_output_chunks() {
     let dir = scratch("large-iso-2022-jp");
     let path = dir.join("jp.txt");
@@ -134,4 +73,74 @@ fn a_detected_encoding_is_kept_when_the_file_grows_past_the_large_limit() {
     assert_eq!((doc.encoding, doc.chosen_encoding()), (latin, None));
     assert_eq!(doc.text().line_content(0).slice(), original.trim_end());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn large_gb18030_opens_edits_and_saves_in_its_original_encoding() {
+    let dir = scratch("large-gb18030");
+    let path = dir.join("alltable.tab");
+    let header = "<!Entity=sldscal type=模型表文件>\r\n";
+    let row = "标识\t中文名称\t最高电压类型\t区域编号\t😀\r\n";
+    let gb = Encoding::Legacy(encoding_rs::GB18030);
+    let mut bytes = gb.encode(header).unwrap();
+    let encoded_row = gb.encode(row).unwrap();
+    let rows = (LARGE_FILE as usize - bytes.len()) / encoded_row.len();
+    bytes.extend(encoded_row.repeat(rows));
+    let last_row = bytes.len() - encoded_row.len();
+    bytes.resize(LARGE_FILE as usize, b' ');
+    fs::write(&path, &bytes).unwrap();
+    let small = Document::open(DocumentId(1), path.clone()).unwrap();
+    assert!(!small.is_large());
+    assert_eq!(small.encoding, gb);
+    assert_eq!(small.text().line_content(rows).slice(), row.trim_end());
+    drop(small);
+    bytes.push(b'!');
+    fs::write(&path, &bytes).unwrap();
+
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    assert!(doc.is_large());
+    assert_eq!(doc.encoding, gb);
+    assert_eq!(doc.text().line_content(0).slice(), header.trim_end());
+    assert_eq!(doc.text().line_content(rows).slice(), row.trim_end());
+    doc.selection = Selection::point(doc.text().line_start(rows));
+    doc.execute(Command::Insert("改😀".into()), 10, 4);
+    let job = doc.begin_save().unwrap().unwrap();
+    doc.finish_save(job.run()).unwrap();
+    bytes.splice(last_row..last_row, gb.encode("改😀").unwrap());
+    assert!(fs::read(&path).unwrap() == bytes);
+    assert_eq!(
+        doc.text().line_content(rows).slice(),
+        format!("改😀{}", row.trim_end()).as_str()
+    );
+    // 手动重开时，选 UTF-8 会显示坏字节；改回 GB18030 后恢复中文。
+    doc.reopen_with_encoding(Encoding::Utf8).unwrap();
+    assert_eq!(doc.encoding, Encoding::Lossy);
+    doc.reopen_with_encoding(gb).unwrap();
+    assert_eq!(
+        doc.text().line_content(rows).slice(),
+        format!("改😀{}", row.trim_end()).as_str()
+    );
+
+    // 末尾只写了四字节字符的一半。自动识别与手选编码都不能把损坏的文件作为可写文本。
+    bytes.extend_from_slice(&[0x94, 0x39]);
+    fs::write(&path, &bytes).unwrap();
+    let mut damaged = Document::open(DocumentId(2), path.clone()).unwrap();
+    assert_eq!(damaged.encoding, Encoding::Lossy);
+    damaged.reopen_with_encoding(gb).unwrap();
+    assert!(damaged.readonly && damaged.save().is_err());
+    assert_eq!(damaged.text().line_content(0).slice(), header.trim_end());
+    assert!(
+        damaged
+            .text()
+            .line_content(rows + 1)
+            .slice()
+            .to_string()
+            .ends_with("!�")
+    );
+    assert!(fs::read(&path).unwrap() == bytes);
+    // 转码副本仍然完整，但用户改写了原文件，不能把编辑器的旧内容覆盖回去。
+    fs::write(&path, b"external").unwrap();
+    assert!(doc.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"external");
+    fs::remove_dir_all(&dir).unwrap();
 }

@@ -28,8 +28,10 @@ impl Session {
         // 终端标签的空路径表示打开的目录，不必改。
         paths.extend(self.terminal.iter_mut().flat_map(|t| t.tabs.iter_mut()));
         paths.extend(self.folders.iter_mut());
+        paths.extend(self.run_folder.iter_mut());
         paths.extend(self.project.iter_mut());
         paths.extend(self.readonly.iter_mut());
+        paths.extend(self.pinned.iter_mut());
         paths.extend(self.languages.iter_mut().map(|(path, _)| path));
         paths.extend(self.encodings.iter_mut().map(|(path, _)| path));
         paths.extend(self.repositories.added.iter_mut());

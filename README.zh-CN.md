@@ -46,21 +46,25 @@ Vinc 读作 /wɪŋk/，同 wink（眨眼）。
 
 | 方面 | 能力 |
 | --- | --- |
-| 编辑 | 多光标、查找替换、拆分窗格、系统输入法、GB 级文件中流畅滚动，以及可用于预览、文件树和 Git 日志的 Vim 模式 |
+| 编辑 | 多光标、查找替换、拆分窗格、系统输入法、GB 级文件中流畅滚动、交互式颜色选择器，以及可用于预览、文件树和 Git 日志的 Vim 模式 |
 | 语法 | 常见编程语言、标记语言、数据和配置格式的高亮，以及不依赖语言服务器的跳转定义和查找用法 |
+| LSP | 语言服务器协议支持：补全、悬停提示、诊断、内联提示、跳转定义、查找引用、重命名和代码操作，支持内置及项目级自定义服务器 |
 | 格式化 | 调用 rustfmt、Prettier、Black、Ruff、gofmt 等外部工具格式化整个文件 |
-| 预览 | Markdown（含公式和 Mermaid 图）、图片、SVG、PDF 和 LaTeX（macOS 和 Windows）、Word 文档、表格，随时切回源代码 |
-| Git | 并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、按块暂存、按行勾选提交、推送、提交图、逐行追溯 |
-| 项目 | 文件树、快速打开、遵循 `.gitignore` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
-| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.cache/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
-| 远程 | 实验性的 SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
-| 界面 | 十六套内置的浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文和简体中文界面 |
-| 模块 | Git、终端和 SSH 远程均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
+| 预览 | 支持实时编辑、大纲、公式和 Mermaid 图的 Markdown 预览，以及图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
+| Git | 多仓库与工作树支持、并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、暂存区或勾选提交、按块暂存、推送、含分支树与工作区对比的提交图、逐行追溯 |
+| 项目 | 文件树、快速打开、遵循 `.gitignore` 与 `files.exclude` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
+| 终端 | 内置终端，支持拆分窗格、标签页组、独立浅/深色主题，自动加载项目内的 Python 虚拟环境；在 `.cache/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
+| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
+| 插件 | 可扩展插件系统，支持自定义命令、主题、语言和语言服务器 |
+| 界面 | 多套内置浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文、简体中文和繁体中文界面 |
+| 模块 | Git、终端、SSH 远程、LSP 和插件均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
 | 更新 | 三个平台都有签名的应用内更新，更新后可在应用内查看更新日志 |
 
 触摸屏上可点按按钮和定位光标、双击选词、滑动滚动、拖动滚动条和分隔条，长按 500 毫秒打开右键菜单。Windows 上的标题栏和窗口边缘也支持触摸操作，吸附效果与鼠标一致。
 
 图片、SVG 和 PDF 预览可按住 Ctrl（macOS 为 ⌘）滚动、双指捏合，或按 Ctrl/⌘ 加 `+`、`-`、`0` 缩放，鼠标所指的位置保持不动。放大后滚动或拖动查看，双击恢复适应窗口。
+
+要让某个项目的 Python 文件使用 Pyright，可在该目录的 `.cache/config.json` 中写入 `{"lsp":{"select":{"python":"pyright-langserver"}}}`。程序名从该语言已配置的命令中选，未配置命令时可选内置服务器。要使用项目自己环境中安装的服务器（`.venv`、`node_modules/.bin` 等），可将值写为 `"environment"`。首次启动选中的服务器时，Vinc 会请你确认。名称无法识别时，Vinc 自动改用默认服务器并显示警告。
 
 ## 平台
 
@@ -78,25 +82,26 @@ Vinc 读作 /wɪŋk/，同 wink（眨眼）。
 
 ```bash
 vinc .                  # 打开当前目录
+vinc -a .               # 将当前目录添加到当前窗口
 vinc file.rs:12:5       # 打开文件并跳到指定的行和列
 vinc --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
 cargo build 2>&1 | vinc -   # 读取标准输入
 ```
 
-Windows 安装包和软件包会把 `vinc` 加入 `PATH`；便携 ZIP 不会。macOS 上在命令面板里运行 **Shell 命令：安装 vinc 命令**；AppImage 同样使用命令面板。
+Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `vinc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Vinc → 安装 vinc 命令…」，或在命令面板中运行「Shell 命令：安装 vinc 命令」；AppImage 请使用命令面板。
 
-macOS 上应用由系统启动，不会继承 shell 的环境变量。运行 `vinc --new-instance` 可以保留当前环境。
+macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `vinc --new-instance`。
 
-## 从源码构建
+## 从源代码构建
 
-Vinc 使用 Rust 1.99.1 构建；`rust-toolchain.toml` 会自动选择工具链。
+需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。
 
 ```bash
-cargo build --release -p winc      # 生成 target/release/vinc
-cargo run --release -- <路径>      # 构建并运行
+cargo run --release                 # 构建并运行
+cargo run --release -- <路径>        # 打开文件或目录
 ```
 
-版本号、签名配置和发布流程见 [发布 Winc](release/README.md)。
+版本同步、签名配置和发布流程见[发布说明](release/README.md)。
 
 ## 开发
 
@@ -116,26 +121,29 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 | crate | 职责 |
 | --- | --- |
-| `vinc-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
-| `vinc-syntax` | 语法高亮：语言定义在构建前编译成 DFA 查找表 |
-| `vinc-editor` | 文档、文件树、查找、Git、格式化等编辑器逻辑 |
-| `vinc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
-| `vinc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
-| `vinc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
-| `vinc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
-| `vinc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
-| `vinc-typeset` | Markdown 预览的排版 |
-| `vinc-pty` | 终端仿真和伪终端的辅助进程 |
-| `vinc-config` | 配置和状态文件 |
-| `vinc-i18n` | 界面文案（Fluent 语言包） |
-| `vinc-version` | 产品版本号，取自 `VERSION` 文件 |
-| `vinc-app` | 应用本体：窗口、事件、各个界面 |
-| `vinc` | 可执行文件的入口，只调用 `vinc-app` |
+| `winc-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
+| `winc-syntax` | 语法高亮：内置 `limn` 语法与运行时混合 DFA 语言定义 |
+| `winc-search` | 项目搜索、`.gitignore` 与 `files.exclude` 过滤、后台搜索工作线程 |
+| `winc-lsp` | 语言服务器协议客户端、服务生命周期与协议类型 |
+| `winc-editor` | 文档、文件树、Git、格式化等编辑器逻辑 |
+| `winc-emoji` | Emoji 元数据与查找表 |
+| `winc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
+| `winc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
+| `winc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
+| `winc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
+| `winc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
+| `winc-typeset` | Markdown 预览的排版 |
+| `winc-pty` | 终端仿真和伪终端的辅助进程 |
+| `winc-config` | 配置和状态文件 |
+| `winc-i18n` | 界面文案（Fluent 语言包） |
+| `winc-version` | 产品版本号，取自 `VERSION` 文件 |
+| `winc-app` | 应用本体：窗口、事件、各个界面 |
+| `vinc` | 可执行文件的入口，只调用 `winc-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
 ## 上游
 
-Vinc 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，原项目版权归 Chenyme 与 DEEIX AI（2026）所有，感谢上游作者的贡献。上游链接：[winc.si](https://winc.si)、[Telegram](https://t.me/deeix_chat)、[DEEIX AI](https://deeix.com)。
+Vinc 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，原项目版权归 Chenyme 与 DEEIX AI（2026）所有，感谢上游作者的贡献。上游链接：[winc.si](https://winc.si)、[Discord](https://discord.gg/6jd567tUkH)、[Telegram](https://t.me/deeix_chat)、[DEEIX AI](https://deeix.com)。
 
 为了便于合并上游更新，crate 与模块名（`winc-*`、`winc_*`）、`WINC_*` 环境变量、终端辅助进程名以及 `.winc-project` 扩展名均保留上游命名。
 

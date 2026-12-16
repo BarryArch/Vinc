@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use winc_editor::{PreviewKind, PreviewMode};
 use winc_i18n::t;
 
 use crate::app::{App, NoticeKind, UserEvent};
@@ -17,8 +18,31 @@ pub(crate) mod tables;
 
 /// 能在浏览器中打开的网页文件的扩展名（小写）。
 const PAGE_EXTENSIONS: &[&str] = &["html", "htm", "xhtml"];
+/// 找段落的边界时往前、往后各看多少行：很长的一段不再找下去。
+const PARAGRAPH_LOOK: usize = 500;
+
+/// 第 `line` 行的文字，不含换行符。
+fn line_text(rope: &ropey::Rope, line: usize) -> String {
+    let text = rope.line(line).to_string();
+    text.trim_end_matches(['\n', '\r']).to_owned()
+}
 
 impl App {
+    /// 分栏时预览所在的位置（`markdown.splitPreviewPosition`），没有设置时在右侧。
+    pub(crate) fn split_position(&self) -> winc_config::SplitPosition {
+        self.config.split_preview_position.unwrap_or_default()
+    }
+
+    /// 当前标签是否在编辑 `kind` 类文件的源代码：可以修改，显示着源代码（纯源码或分栏）。
+    pub(crate) fn writes_source(&self, kind: PreviewKind) -> bool {
+        self.editor.active().is_some_and(|d| {
+            d.preview_kind() == Some(kind)
+                && d.edits_text()
+                && d.readonly_reason().is_none()
+                && d.preview_mode() != PreviewMode::Preview
+        })
+    }
+
     /// 当前标签是本机磁盘上的网页文件时返回它的路径（标签栏右端显示「在浏览器中打开」）。
     ///
     /// 远端主机上的文件没有本机浏览器可以打开的地址。
@@ -82,6 +106,8 @@ pub(crate) struct PreviewState {
     pub(in crate::app) tables: tables::TableJobs,
     /// 表格预览上次绘制的几何：工作表标签、最大滚动距离和列宽缓存。
     pub(crate) table_layout: tables::TableLayout,
+    /// 表格中的查找结果，供查找条使用。
+    pub(crate) table_search: tables::TableSearch,
     /// 分栏中的图片预览。
     pub(crate) split: images::SplitPreview,
     /// Markdown 预览（分栏或仅预览模式）。
@@ -90,7 +116,8 @@ pub(crate) struct PreviewState {
     pub(crate) pdf: pdf::PdfPreview,
     /// LaTeX 文档的编译，各窗格共用。
     pub(crate) latex: latex::LatexBuilds,
-    /// 分栏预览时左侧占分栏前宽度的比例，取值 0 到 1，`None` 表示各占一半。
+    /// 分栏预览时在前的一边（左边或上边）占分栏前宽度或高度的比例，取值 0 到 1，`None` 表示
+    /// 各占一半。
     ///
     /// 拖动中间的分隔线时改变，所有分栏预览的标签共用该值。
     pub(in crate::app) split_share: Option<f32>,
@@ -118,9 +145,37 @@ impl PanePreview {
     pub(crate) fn pdf_place(&self) -> Option<(&PathBuf, &pdf::Place)> {
         self.pdf.current_place()
     }
+
+    /// 该窗格是否存在可释放的预览位图缓存。
+    pub(crate) fn has_reclaimable_bitmaps(&self) -> bool {
+        self.picture_cache.is_some()
+            || self.markdown.has_reclaimable_bitmaps()
+            || self.pdf.has_reclaimable_bitmaps()
+    }
+
+    /// 释放该窗格可重建的预览位图缓存，保留排版与滚动位置。
+    pub(crate) fn release_bitmaps(&mut self) {
+        self.picture_cache = None;
+        self.markdown.release_bitmaps();
+        self.pdf.release_bitmaps();
+    }
 }
 
 impl PreviewState {
+    /// 当前窗格是否存在可释放的预览位图缓存。
+    pub(crate) fn has_reclaimable_bitmaps(&self) -> bool {
+        self.picture_cache.is_some()
+            || self.markdown.has_reclaimable_bitmaps()
+            || self.pdf.has_reclaimable_bitmaps()
+    }
+
+    /// 释放当前窗格可重建的预览位图缓存，保留排版与滚动位置。
+    pub(crate) fn release_bitmaps(&mut self) {
+        self.picture_cache = None;
+        self.markdown.release_bitmaps();
+        self.pdf.release_bitmaps();
+    }
+
     /// 和 `other` 交换随窗格走的预览状态；PDF 和书的阅读位置不随窗格走。
     pub(crate) fn exchange(&mut self, other: &mut PanePreview) {
         std::mem::swap(&mut self.picture_cache, &mut other.picture_cache);

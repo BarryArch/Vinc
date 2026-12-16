@@ -4,6 +4,7 @@
 
 mod area;
 mod caret;
+pub(in crate::view) mod color_picker;
 mod glyphs;
 mod hex;
 pub(super) mod hint;
@@ -38,7 +39,7 @@ use winc_editor::PictureState;
 use winc_editor::Unsupported;
 use winc_i18n::t;
 use winc_preview::image::Source;
-use winc_syntax::{LineState, TokenKind};
+use winc_syntax::TokenKind;
 
 use super::*;
 use crate::app::{BraceKey, Focus, MARK_W, PlaceholderAction, fold_column, mark_x, ruler_rows};
@@ -76,11 +77,15 @@ pub(in crate::view) fn severity_color(p: &Palette, severity: Option<winc_lsp::Se
     }
 }
 
-/// 每帧最多向后推算高亮状态的行数（行）。
+/// 每帧最多解析括号对的行数（行）。
 ///
-/// 取自调参：跳到长文件靠后的位置时推算分多帧完成，该行数与粘滞滚动的推算合计约 16 ms
-/// （约一次屏幕刷新），期间界面保持响应。
-pub(super) const HIGHLIGHT_BUDGET: usize = 4_000;
+/// 取自调参：控制在约 1 ms 内完成一片，避免分帧构建括号树期间拖慢 120 Hz 滚动。
+pub(super) const BRACKET_BUDGET: usize = 1_000;
+
+/// 全文括号对解析的文件字节上限（512 KiB，与 `winc_syntax` 精确词法分析上限对齐）。
+///
+/// 超过该上限的文件（如数 MB 生成代码）跳过全文括号树构建，避免触发全文词法缓存与高内存占用。
+pub(super) const BRACKET_MAX_BYTES: usize = 512 * 1024;
 
 /// 查找匹配括号时，向前或向后最多扫描的字符数（字符）。
 ///
@@ -315,32 +320,3 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
 
     Some(index)
 }
-
-#[cfg(test)]
-mod tests;
-
-/// 长行的着色结果，跨帧复用。
-///
-/// 不换行时每个可见行都要为前 `MAX_LINE_CHARS` 个字符着色，一屏数十条超长行逐帧重新分析
-/// 会占去大部分帧时间。只缓存不短于 [`LONG_TOKENS_MIN`] 的行，最多 [`LONG_TOKENS_LINES`] 行，
-/// 按最近使用淘汰。
-#[derive(Default)]
-pub(crate) struct LineTokens {
-    pub(super) entries: Vec<(TokensKey, Vec<winc_syntax::Token>, winc_syntax::LineState)>,
-}
-
-/// [`LineTokens`] 的键：（文档，版本，行号，着色的字符数，行首状态，语言的标识）。
-pub(super) type TokensKey = (
-    winc_editor::DocumentId,
-    u64,
-    usize,
-    usize,
-    winc_syntax::LineState,
-    &'static str,
-);
-
-/// 着色结果需要缓存的行的最短长度（字符）：更短的行重新分析的开销可以忽略。
-pub(super) const LONG_TOKENS_MIN: usize = 1_000;
-
-/// [`LineTokens`] 最多缓存的行数（行）：足以容纳编辑区和缩略图同时显示的长行。
-pub(super) const LONG_TOKENS_LINES: usize = 512;

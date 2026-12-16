@@ -1,4 +1,5 @@
-//! `touch` 的原生测试：向临时窗口注入触摸，验证顶栏触摸经由系统完成移动、缩放与吸附。
+//! `touch` 的原生测试：向临时窗口注入触摸，验证顶栏触摸经由系统完成移动、缩放与吸附；以及标题栏
+//! 双击是否切换最大化的判断。
 //!
 //! 运行时需要交互式桌面，并开启系统的窗口吸附；触摸只注入到测试窗口内。
 
@@ -68,12 +69,14 @@ fn native_touch_uses_system_move_resize_and_snap() {
                         .with_min_inner_size(PhysicalSize::new(200, 150)),
                 )
                 .unwrap();
-            WindowInput::new(&window).unwrap().update(WindowHitTest {
-                caption_height: 48.0,
-                resize_border: 4.0,
-                control_gap: 0.0,
-                client: vec![Rect::new(10.0, 8.0, 50.0, 32.0)],
-            });
+            WindowInput::new(&window, true)
+                .unwrap()
+                .update(WindowHitTest {
+                    caption_height: 48.0,
+                    resize_border: 4.0,
+                    control_gap: 0.0,
+                    client: vec![Rect::new(10.0, 8.0, 50.0, 32.0)],
+                });
             let RawWindowHandle::Win32(handle) = window.window_handle().unwrap().as_raw() else {
                 unreachable!()
             };

@@ -1,9 +1,9 @@
 //! 文档的括号对解析缓存：按当前内容、语言和 Tab 宽度更新，编辑时复用未改动的后缀。
 //!
-//! 只在绘制括号对引导线时构建（[`Document::update_brackets`]）；关闭引导线后丢弃
-//! （[`Document::clear_brackets`]），不占用内存。更新提示来自改动日志：第一处可能改动的行由
-//! [`Document::unchanged_lines_since`] 给出，合并后的字节改动由 [`Document::byte_span_since`]
-//! 给出。
+//! 在开启彩虹括号（括号对着色）或括号对引导线时构建（[`Document::update_brackets`]）；
+//! 两者均关闭后丢弃（[`Document::clear_brackets`]），不占用内存。更新提示来自改动日志：
+//! 第一处可能改动的行由 [`Document::unchanged_lines_since`] 给出，合并后的字节改动由
+//! [`Document::byte_span_since`] 给出。
 
 use super::*;
 
@@ -29,8 +29,7 @@ impl Document {
         let brackets = self
             .brackets
             .get_or_insert_with(|| Box::new(winc_syntax::Brackets::new(language, tab_width)));
-        brackets.update(&self.text, &context);
-        brackets.pending()
+        brackets.update(&self.text, &context, &mut self.highlighter)
     }
 
     /// 丢弃括号对解析结果。关闭引导线后调用，使查看文档时不保留额外的数据。

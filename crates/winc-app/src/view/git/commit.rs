@@ -23,6 +23,7 @@ use crate::app::{
     MESSAGE_PAD, PeekView, StashLine, SyncState, WorktreeLine,
 };
 use crate::icons::Direction;
+use crate::view::workspace::diagnostics::draw_diag_wave;
 use crate::view::workspace::sidebar::{
     BADGE_CENTER, BADGE_ROOM, CHAIN_FOLD, CHAIN_GAP, CHAIN_SEPARATOR, FADE_FROM, NAME_FADE,
     fold_chain, git_color, retracting_color,
@@ -95,6 +96,7 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
         undo: frame.measure(Font::ui(size), t!("git-commit-undo")),
         push: frame.measure(Font::ui(size), t!("git-commit-push-button")),
     });
+    app.drop_outdated_commit_motion();
     let parts = app.commit_parts();
     // 改动变少（提交、外部的 `git` 操作）或列表变高后，滚动位置可能超出内容，所有行都画不出来。
     // 展开、收起的动画中列表按动画结束时的行计算，由动画自己处理。
@@ -686,7 +688,7 @@ fn draw_list_fade(app: &App, frame: &mut Frame<'_>, list: Rect, rest: f32) {
     let edge = Rect::new(list.x, list.bottom() - TAB_FADE, list.w, TAB_FADE);
     let color = app.palette.sidebar_bg;
     frame.within(list.intersect(app.layout.sidebar), |frame| {
-        frame.with_opacity(strength, |frame| fade_up(frame, edge, color));
+        frame.with_opacity(strength, |frame| fade_up(app, frame, edge, color));
     });
 }
 
