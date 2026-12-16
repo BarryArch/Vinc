@@ -20,7 +20,7 @@
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-> **Vinc** 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，为生活在 Vim 和终端里的人重塑：模态编辑、一等公民的集成终端、键盘驱动且类 TTY 的工作流，基于 Winc 的轻量 Rust 编辑器内核。
+> **Vinc** 是 Winc 的 fork，为生活在 Vim 和终端里的人重塑：模态编辑、一等公民的集成终端、键盘驱动且类 TTY 的工作流，基于 Winc 的轻量 Rust 编辑器内核。
 >
 > 本 fork 仓库：[BarryArch/Vinc](https://github.com/BarryArch/Vinc)。crate 名（`winc-*`）、环境变量（`WINC_*`）和 `.winc-project` 文件扩展名有意保留上游命名，方便继续合并 Winc 的更新。
 
@@ -53,7 +53,7 @@ Vinc 是围绕特定方向维护的 Winc fork，在上游基础上主要做了�
 
 ## 继承自 Winc 的功能
 
-Vinc 基于 [Winc](https://github.com/DEEIX-AI/Winc)：Rust 编辑器内核、`limn` 语法引擎、LSP 客户端、预览能力（Markdown 公式与 Mermaid、图片、SVG、PDF/LaTeX、Word 文档、表格）、Git 集成、内置终端、SSH 远程与 WSL 支持、插件系统、主题和多语言界面均来自上游。完整功能列表和文档请查看[上游 README](https://github.com/DEEIX-AI/Winc)。
+Vinc 基于 Winc：Rust 编辑器内核、`limn` 语法引擎、LSP 客户端、预览能力（Markdown 公式与 Mermaid、图片、SVG、PDF/LaTeX、Word 文档、表格）、Git 集成、内置终端、SSH 远程与 WSL 支持、插件系统、主题和多语言界面均来自上游。
 
 > 上游 Winc 发布的性能测试数据是为 Winc 测得的，Vinc 不会以自身名义复述或认领这些性能结果。
 
@@ -65,7 +65,7 @@ Vinc 基于 [Winc](https://github.com/DEEIX-AI/Winc)：Rust 编辑器内核、`l
 | Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm |
 | Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP |
 
-本 fork 暂未发布预编译安装包，请按下文从源码构建。上游 Winc 可从 [winc.si](https://winc.si/zh-cn/downloads) 和 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases) 下载。
+本 fork 暂未发布预编译安装包，请按下文从源码构建。
 
 便携 ZIP 把设置和状态保存在 `vinc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中（`%APPDATA%\vinc`、`%LOCALAPPDATA%\vinc`）。
 
@@ -133,7 +133,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 ## 上游
 
-Vinc 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，原项目版权归 Chenyme 与 DEEIX AI（2026）所有，感谢上游作者的贡献。上游链接：[winc.si](https://winc.si)、[Discord](https://discord.gg/6jd567tUkH)、[Telegram](https://t.me/deeix_chat)、[DEEIX AI](https://deeix.com)。
+Vinc 是 Winc 的 fork，原项目版权归 Chenyme 与 DEEIX AI（2026）所有，感谢上游作者的贡献。
 
 为了便于合并上游更新，crate 与模块名（`winc-*`、`winc_*`）、`WINC_*` 环境变量、终端辅助进程名以及 `.winc-project` 扩展名均保留上游命名。
 

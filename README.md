@@ -20,7 +20,7 @@
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-> **Vinc** is a fork of [Winc](https://github.com/DEEIX-AI/Winc) for people who live in Vim and the terminal: modal editing, a first-class integrated terminal, and a keyboard-driven, TTY-inspired workflow, built on Winc's lightweight Rust editor core.
+> **Vinc** is a fork of Winc for people who live in Vim and the terminal: modal editing, a first-class integrated terminal, and a keyboard-driven, TTY-inspired workflow, built on Winc's lightweight Rust editor core.
 >
 > This fork lives at [BarryArch/Vinc](https://github.com/BarryArch/Vinc). Crate names (`winc-*`), environment variables (`WINC_*`) and the `.winc-project` file extension are intentionally kept from upstream so that updates from Winc can still be merged.
 
@@ -53,7 +53,7 @@ Crate names (`winc-*`), environment variables (`WINC_*`), terminal helper binari
 
 ## Inherited from Winc
 
-Vinc is built on [Winc](https://github.com/DEEIX-AI/Winc): the Rust editor core, `limn` syntax engine, LSP client, previews (Markdown with math and Mermaid, images, SVG, PDF/LaTeX, Word documents, spreadsheets), Git integration, integrated terminal, SSH remote and WSL support, plugin system, themes, and localization all come from upstream. See the [upstream README](https://github.com/DEEIX-AI/Winc) for the full feature list and documentation.
+Vinc is built on Winc: the Rust editor core, `limn` syntax engine, LSP client, previews (Markdown with math and Mermaid, images, SVG, PDF/LaTeX, Word documents, spreadsheets), Git integration, integrated terminal, SSH remote and WSL support, plugin system, themes, and localization all come from upstream.
 
 > The performance benchmarks published by upstream Winc were measured for Winc. Vinc does not restate or claim those results under its own name.
 
@@ -65,7 +65,7 @@ Vinc is built on [Winc](https://github.com/DEEIX-AI/Winc): the Rust editor core,
 | Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm |
 | Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP |
 
-This fork does not publish prebuilt binaries yet; build Vinc from source as shown below. Upstream Winc is available from [winc.si](https://winc.si/downloads) and [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases).
+This fork does not publish prebuilt binaries yet; build Vinc from source as shown below.
 
 The portable ZIP keeps settings and state in the `data` folder beside `vinc.exe`. Without that folder, they are kept in the user profile (`%APPDATA%\vinc`, `%LOCALAPPDATA%\vinc`).
 
@@ -133,7 +133,7 @@ The workspace is split into crates by responsibility:
 
 ## Upstream
 
-Vinc is a fork of [Winc](https://github.com/DEEIX-AI/Winc), Copyright 2026 Chenyme and DEEIX AI. All credit for the original project belongs to its authors. Upstream links: [winc.si](https://winc.si), [Discord](https://discord.gg/6jd567tUkH), [Telegram](https://t.me/deeix_chat), [DEEIX AI](https://deeix.com).
+Vinc is a fork of Winc, Copyright 2026 Chenyme and DEEIX AI. All credit for the original project belongs to its authors.
 
 The crate and module names (`winc-*`, `winc_*`), the `WINC_*` environment variables, the terminal helper binaries and the `.winc-project` file extension are kept from upstream to keep merging upstream changes simple.
 
