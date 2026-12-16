@@ -626,6 +626,8 @@ impl App {
         self.blur_terminal_tab();
         self.rotate_terminal_group(group);
         self.reveal_terminal_dock(Dock::Primary);
+        // ???????????????????
+        self.terminal.primary.maximized = true;
         self.set_terminal_open(true);
         if self.terminal.height <= 0.0 {
             self.terminal.height = DEFAULT_HEIGHT;
