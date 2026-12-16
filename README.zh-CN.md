@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Vim 的一眨眼，终端的灵魂。</b><br>
-  带着 Vim 与终端气质的 Winc 分支。
+  带着 Vim 与终端气质的 Winc 分支，基于其轻量 Rust 内核。
 </p>
 
 <p align="center">
@@ -20,51 +20,42 @@
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-> **Vinc** 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，为生活在 Vim 和终端里的人重塑：模态编辑、一等公民的集成终端、键盘驱动且类 TTY 的工作流——同时依然眨眼间启动。
+> **Vinc** 是 [Winc](https://github.com/DEEIX-AI/Winc) 的 fork，为生活在 Vim 和终端里的人重塑：模态编辑、一等公民的集成终端、键盘驱动且类 TTY 的工作流，基于 Winc 的轻量 Rust 编辑器内核。
 >
 > 本 fork 仓库：[BarryArch/Vinc](https://github.com/BarryArch/Vinc)。crate 名（`winc-*`）、环境变量（`WINC_*`）和 `.winc-project` 文件扩展名有意保留上游命名，方便继续合并 Winc 的更新。
 
-## 概述
+## 本 fork 的改进
 
-vinc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器：约 0.1 秒启动，打开大文件也保持轻量，每一次输入和滚动都即时响应。
+Vinc 是围绕特定方向维护的 Winc fork，在上游基础上主要做了这些改动：
 
-Vinc 读作 /wɪŋk/，同 wink（眨眼）。
+- **Vim 模式**
+  - 插入模式下连续按 `jk` 可以退出插入模式。
+  - 输入 `:s` 替换命令时会先在缓冲区中实时预览替换结果，确认后才真正应用。
+  - 查找默认启用 smart case：全小写模式忽略大小写，含有大写字母时转为区分大小写（仍可通过 `vim.ignoreCase`、`vim.smartCase` 覆盖）。
+- **LSP 与补全**
+  - 补全列表改为模糊匹配并打分，前缀、连续字符和词首匹配优先级更高，列表会高亮命中的字符。
+  - 未连接语言服务器时，会从当前缓冲区出现过的词中补全，并同样高亮匹配字符。
+  - 新增 `lsp.clangdDiagnostics` 开关，可隐藏 clangd 诊断并清掉已有标记。
+  - 新增补全列表独立的字体和字号设置（`editor.completionFont`、`editor.completionSize`）。
+- **搜索、导航与工作区**
+  - 「在文件中查找」以 `Ctrl+F` 打开时会占满整个窗口；再按一次 `Ctrl+F` 或按 `Esc` 关闭，最大化时隐藏多余的关闭按钮。
+  - 大纲标题行增加符号筛选框。
+  - `Ctrl+J` / `Ctrl+K` 可在补全列表、快速打开面板、搜索结果/对话框和设置项之间上下移动。
+  - Windows 上支持把 `.lnk` 快捷方式拖进窗口来打开目标文件或目录，最近列表显示快捷方式名称。
+  - 项目配置、运行配置、代码片段和插件覆盖配置保存在项目的 `.cache/` 目录，而不是 `.winc/`。
+- **语言支持**
+  - 支持 Qt qmake 项目文件（`.pro`、`.pri`、`.prf`、`.qmake.conf`、`.qmake.stash`），使用专门的内嵌语法规则。
+- **Fork 标识**
+  - 可执行文件改名为 `vinc`（Windows 下为 `vinc.exe`），使用独立的应用程序标识（`com.vinc.editor`）和单独的用户配置目录（`vinc`，不再与 `winc` 共用）。
+  - 调整了应用图标的内边距，使 Windows 与 macOS 上的显示更一致。
 
-一次眨眼约 100–400 毫秒，Vinc 从冷启动到首帧显示只需 95 毫秒：眨眼之间，工作区已经就绪。
+为了继续方便地合并 Winc 的更新，crate 名（`winc-*`）、环境变量（`WINC_*`）、终端辅助进程名和 `.winc-project` 文件扩展名仍保留上游命名。
 
-| 指标 | 结果 |
-| --- | --- |
-| 冷启动到第一帧 | 95 ms |
-| 打开 100 MB 文件时的内存占用 | 35 MB |
-| 打开 3.9 GB、4100 万行的文件 | 154 ms |
-| 按键到画面更新 | 1.0 ms |
-| 滚动时每帧耗时 | 0.6 ms |
+## 继承自 Winc 的功能
 
-在 macOS 上测得，随硬件和系统负载略有不同。
+Vinc 基于 [Winc](https://github.com/DEEIX-AI/Winc)：Rust 编辑器内核、`limn` 语法引擎、LSP 客户端、预览能力（Markdown 公式与 Mermaid、图片、SVG、PDF/LaTeX、Word 文档、表格）、Git 集成、内置终端、SSH 远程与 WSL 支持、插件系统、主题和多语言界面均来自上游。完整功能列表和文档请查看[上游 README](https://github.com/DEEIX-AI/Winc)。
 
-## 功能
-
-| 方面 | 能力 |
-| --- | --- |
-| 编辑 | 多光标、查找替换、拆分窗格、系统输入法、GB 级文件中流畅滚动、交互式颜色选择器，以及可用于预览、文件树和 Git 日志的 Vim 模式 |
-| 语法 | 常见编程语言、标记语言、数据和配置格式的高亮，以及不依赖语言服务器的跳转定义和查找用法 |
-| LSP | 语言服务器协议支持：补全、悬停提示、诊断、内联提示、跳转定义、查找引用、重命名和代码操作，支持内置及项目级自定义服务器 |
-| 格式化 | 调用 rustfmt、Prettier、Black、Ruff、gofmt 等外部工具格式化整个文件 |
-| 预览 | 支持实时编辑、大纲、公式和 Mermaid 图的 Markdown 预览，以及图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
-| Git | 多仓库与工作树支持、并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、暂存区或勾选提交、按块暂存、推送、含分支树与工作区对比的提交图、逐行追溯 |
-| 项目 | 文件树、快速打开、遵循 `.gitignore` 与 `files.exclude` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
-| 终端 | 内置终端，支持拆分窗格、标签页组、独立浅/深色主题，自动加载项目内的 Python 虚拟环境；在 `.cache/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
-| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
-| 插件 | 可扩展插件系统，支持自定义命令、主题、语言和语言服务器 |
-| 界面 | 多套内置浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文、简体中文和繁体中文界面 |
-| 模块 | Git、终端、SSH 远程、LSP 和插件均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
-| 更新 | 三个平台都有签名的应用内更新，更新后可在应用内查看更新日志 |
-
-触摸屏上可点按按钮和定位光标、双击选词、滑动滚动、拖动滚动条和分隔条，长按 500 毫秒打开右键菜单。Windows 上的标题栏和窗口边缘也支持触摸操作，吸附效果与鼠标一致。
-
-图片、SVG 和 PDF 预览可按住 Ctrl（macOS 为 ⌘）滚动、双指捏合，或按 Ctrl/⌘ 加 `+`、`-`、`0` 缩放，鼠标所指的位置保持不动。放大后滚动或拖动查看，双击恢复适应窗口。
-
-要让某个项目的 Python 文件使用 Pyright，可在该目录的 `.cache/config.json` 中写入 `{"lsp":{"select":{"python":"pyright-langserver"}}}`。程序名从该语言已配置的命令中选，未配置命令时可选内置服务器。要使用项目自己环境中安装的服务器（`.venv`、`node_modules/.bin` 等），可将值写为 `"environment"`。首次启动选中的服务器时，Vinc 会请你确认。名称无法识别时，Vinc 自动改用默认服务器并显示警告。
+> 上游 Winc 发布的性能测试数据是为 Winc 测得的，Vinc 不会以自身名义复述或认领这些性能结果。
 
 ## 平台
 
@@ -88,7 +79,7 @@ vinc --wait file        # 等标签页关闭后再退出，例如作为 Git 的�
 cargo build 2>&1 | vinc -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `vinc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Vinc → 安装 vinc 命令…」，或在命令面板中运行「Shell 命令：安装 vinc 命令」；AppImage 请使用命令面板。
+打包发布时，启动器会把 `vinc` 加入 `PATH`；便携 ZIP 不会。macOS 上在菜单栏选择「Vinc → 安装 vinc 命令…」，或在命令面板中运行「Shell 命令：安装 vinc 命令」；AppImage 请使用命令面板。
 
 macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `vinc --new-instance`。
 
@@ -110,7 +101,6 @@ cargo xtask test                    # 在 macOS 和 Linux 上只测和 HEAD 相�
 cargo xtask test --all              # 在 macOS 和 Linux 上测试整个 workspace
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo xtask bench                   # 测启动、内存、滚动，对照性能预算
 ```
 
 在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>The wink of Vim, the soul of the terminal.</b><br>
-  A Vim- and terminal-flavored fork of Winc.
+  A Vim- and terminal-flavored fork of Winc, built on its lightweight Rust core.
 </p>
 
 <p align="center">
@@ -20,51 +20,42 @@
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-> **Vinc** is a fork of [Winc](https://github.com/DEEIX-AI/Winc) for people who live in Vim and the terminal: modal editing, a first-class integrated terminal, and a keyboard-driven, TTY-inspired workflow — in a desktop editor that still starts in the blink of an eye.
+> **Vinc** is a fork of [Winc](https://github.com/DEEIX-AI/Winc) for people who live in Vim and the terminal: modal editing, a first-class integrated terminal, and a keyboard-driven, TTY-inspired workflow, built on Winc's lightweight Rust editor core.
 >
 > This fork lives at [BarryArch/Vinc](https://github.com/BarryArch/Vinc). Crate names (`winc-*`), environment variables (`WINC_*`) and the `.winc-project` file extension are intentionally kept from upstream so that updates from Winc can still be merged.
 
-## Overview
+## Fork changes
 
-vinc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
+Vinc is maintained as a focused fork of Winc. These are the changes made in this fork on top of upstream:
 
-Vinc is pronounced /wɪŋk/, like *wink*. 
+- **Vim mode**
+  - `jk` (in insert mode) leaves insert mode.
+  - `:s` substitutions are previewed live in the buffer as you type and applied only when confirmed.
+  - Smart-case search is enabled by default: lowercase patterns ignore case while patterns with an uppercase letter become case-sensitive (`vim.ignoreCase` and `vim.smartCase` can still override the defaults).
+- **LSP and completion**
+  - Completion filtering uses fuzzy matching with scoring for prefix, consecutive and word-boundary matches; matched characters are highlighted in the list.
+  - Buffer-word completion is available when no language server is attached, with the same match highlighting.
+  - New `lsp.clangdDiagnostics` switch to hide clangd diagnostics and clear existing markers.
+  - Separate completion list font and size settings (`editor.completionFont`, `editor.completionSize`).
+- **Search, navigation and workspace**
+  - Find in Files opens as a full-window dialog with `Ctrl+F`; press `Ctrl+F` again or `Esc` to close it, and the redundant close button is hidden while maximized.
+  - The outline header has a symbol filter box.
+  - `Ctrl+J` / `Ctrl+K` move through completion lists, pickers, search results/dialogs and settings rows.
+  - On Windows, folders and files can be opened from dropped `.lnk` shortcuts, and recent entries show the shortcut's name.
+  - Project configuration, run configurations, snippets and plugin overrides live in the project's `.cache/` folder instead of `.winc/`.
+- **Languages**
+  - Qt qmake project files (`.pro`, `.pri`, `.prf`, `.qmake.conf`, `.qmake.stash`) are supported with a dedicated embedded grammar.
+- **Fork identity**
+  - The executable is `vinc` (`vinc.exe` on Windows), with its own application identifier (`com.vinc.editor`) and separate user configuration directories (`vinc` instead of `winc`).
+  - The app icon has been adjusted for consistent padding on Windows and macOS.
 
-A blink takes 100–400 ms; Vinc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
+Crate names (`winc-*`), environment variables (`WINC_*`), terminal helper binaries and the `.winc-project` file extension intentionally keep their upstream names so that updates from Winc can continue to be merged.
 
-| Measure | Result |
-| --- | --- |
-| Cold start to first frame | 95 ms |
-| Memory with a 100 MB file open | 35 MB |
-| Opening a 3.9 GB file with 41 million lines | 154 ms |
-| Keystroke to frame | 1.0 ms |
-| Frame time while scrolling | 0.6 ms |
+## Inherited from Winc
 
-Measured on macOS; results vary with hardware and system load.
+Vinc is built on [Winc](https://github.com/DEEIX-AI/Winc): the Rust editor core, `limn` syntax engine, LSP client, previews (Markdown with math and Mermaid, images, SVG, PDF/LaTeX, Word documents, spreadsheets), Git integration, integrated terminal, SSH remote and WSL support, plugin system, themes, and localization all come from upstream. See the [upstream README](https://github.com/DEEIX-AI/Winc) for the full feature list and documentation.
 
-## Features
-
-| Area | Capabilities |
-| --- | --- |
-| Editing | Multiple cursors, find and replace, split panes, native input methods, smooth scrolling in gigabyte-sized files, interactive color picker, and a Vim mode that also works in previews, the file tree, and Git logs |
-| Syntax | Highlighting for common programming, markup, data, and configuration languages, with lightweight go-to-definition and find usages that need no language server |
-| LSP | Language Server Protocol support with completions, hover, diagnostics, inlay hints, go-to-definition, find references, rename, and code actions, using built-in or project-selected servers |
-| Formatting | Whole-file formatting through rustfmt, Prettier, Black, Ruff, gofmt, and other external tools |
-| Preview | Live-editable Markdown with outline, math, and Mermaid diagrams, plus images, SVG, PDF and LaTeX (macOS and Windows, and PDF on Linux with poppler-utils), Word documents, and spreadsheets, with the source one click away |
-| Git | Multi-repository support, worktrees, side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging area or checkbox commits, hunk staging, push, commit graph with branch tree and working-tree comparison, and blame |
-| Project | A file tree, quick open, and project search that follows `.gitignore` and `files.exclude`, in the sidebar or a dialog, with results as a list or a tree |
-| Terminal | An integrated terminal with split panes, tab groups, independent light/dark theme, and automatic project Python environments; save run configurations in `.cache/run.json`, or run the current Python or shell script in the terminal |
-| Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
-| Plugins | Extensible plugin system for custom commands, themes, languages, and language servers |
-| Interface | Built-in light and dark themes, custom themes from JSON files, and a complete interface in English, Simplified Chinese, and Traditional Chinese |
-| Modules | Git, the terminal, SSH remote, LSP, and plugins can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
-| Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |
-
-On touchscreens, tap to press buttons and place the caret, double-tap to select a word, swipe to scroll, drag scrollbars and dividers, and hold for 500 ms to open the context menu. On Windows, the title bar and window edges also respond to touch, with the same snapping as the mouse.
-
-Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinch, or Ctrl/⌘ with `+`, `-`, and `0`, keeping the point under the pointer in place. Scroll or drag to pan, and double-click to fit the window again.
-
-To use Pyright for Python in one project, put `{"lsp":{"select":{"python":"pyright-langserver"}}}` in that folder’s `.cache/config.json`. Choose a program name from the language’s configured commands, or from its built-in servers if no commands are configured. To use the server installed in the project’s own environment (`.venv`, `node_modules/.bin`, and similar), use `"environment"` as the value. Vinc asks for confirmation before starting the selected server. If the name isn’t recognised, Vinc falls back to the default server and shows a warning.
+> The performance benchmarks published by upstream Winc were measured for Winc. Vinc does not restate or claim those results under its own name.
 
 ## Platforms
 
@@ -88,7 +79,7 @@ vinc --wait file        # wait until the tab closes, for example as the Git edit
 cargo build 2>&1 | vinc -   # read standard input
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `vinc` on `PATH`; the portable ZIP does not. On macOS, choose **Vinc → Install vinc Command…** in the menu bar or run **Shell Command: Install vinc Command** from the command palette; for the AppImage, use the command palette.
+When packaged, the launchers put `vinc` on `PATH`; the portable ZIP does not. On macOS, choose **Vinc → Install vinc Command…** in the menu bar or run **Shell Command: Install vinc Command** from the command palette; for the AppImage, use the command palette.
 
 On macOS the app is launched by the system and does not inherit the environment of your shell. Run `vinc --new-instance` to keep it.
 
@@ -110,7 +101,6 @@ cargo xtask test                    # test the crates changed since HEAD on macO
 cargo xtask test --all              # test the whole workspace on macOS and Linux
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo xtask bench                   # measure startup, memory, and scrolling against budgets
 ```
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
