@@ -473,6 +473,8 @@ impl App {
             }
             FindInFiles => self.open_global_search(false),
             OpenSearchPanel => self.open_global_search(false),
+            // 对话框开着时再按一次关闭。
+            OpenSearchDialog if self.search_dialog.open => self.close_search_dialog(),
             OpenSearchDialog if self.focus.in_panel() => self.open_search_dialog_from_panel(),
             OpenSearchDialog => self.open_search_dialog_maximized(),
             ReplaceInFiles => self.open_global_search(true),

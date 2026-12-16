@@ -51,16 +51,19 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     let dock = parts.dock;
     draw_button(frame, p, dock, card, hovered(app, DialogPart::Dock), false);
     icons::panel(frame, center(dock), false, p.text_muted, dock);
+    // 占满整个窗口的对话框没有关闭按钮：再按一次打开它的快捷键关闭。
     let close = parts.close;
-    draw_button(
-        frame,
-        p,
-        close,
-        card,
-        hovered(app, DialogPart::Close),
-        false,
-    );
-    icons::close(frame, center(close), CLOSE_MARK, p.text_muted, close);
+    if close.w > 0.0 {
+        draw_button(
+            frame,
+            p,
+            close,
+            card,
+            hovered(app, DialogPart::Close),
+            false,
+        );
+        icons::close(frame, center(close), CLOSE_MARK, p.text_muted, close);
+    }
 
     // 查询框：右端是三个开关和「过滤」；过滤打开时下面是文件掩码。
     let focused = app.focus == Focus::SearchDialog;

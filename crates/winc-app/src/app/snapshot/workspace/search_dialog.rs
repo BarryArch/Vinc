@@ -166,6 +166,13 @@ fn the_dialog_command_opens_maximized_with_the_word_under_the_cursor() {
     assert!(app.search_dialog.open && app.search_dialog.maximized);
     assert_eq!(app.search_dialog.query.text(), "config");
     assert_eq!(app.search_dialog_rect(), app.layout.window);
+    // 占满整个窗口时没有关闭按钮。
+    assert_eq!(app.search_dialog_parts().close.w, 0.0);
+
+    // 再按一次 Ctrl+F 关闭，焦点回到编辑区。
+    assert!(app.run_action(crate::keymap::Action::OpenSearchDialog));
+    assert!(!app.search_dialog.open);
+    assert_eq!(app.focus, Focus::Editor);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

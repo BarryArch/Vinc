@@ -287,7 +287,8 @@ impl App {
         self.request_redraw();
     }
 
-    /// 关闭对话框，焦点回到编辑区。
+    /// 关闭对话框，焦点回到编辑区。占满整个窗口的对话框没有关闭按钮，靠再按一次打开它的
+    /// 快捷键（`Ctrl+F`）或 `Esc` 关闭。
     pub(in crate::app) fn close_search_dialog(&mut self) {
         self.search_dialog.open = false;
         self.search_dialog.maximized = false;
@@ -724,8 +725,16 @@ impl App {
         let bar = row(card.y + INSET, BUTTON);
         let button = |right: f32| Rect::new(right - BUTTON, bar.y, BUTTON, BUTTON);
         // 叉的右边对齐在 `SIDE`，按钮的悬停底色伸进边距。
-        let close = button(card.right() - SIDE + (BUTTON - CLOSE_MARK) / 2.0);
-        let dock = button(close.x - BUTTON_GAP);
+        let right = card.right() - SIDE + (BUTTON - CLOSE_MARK) / 2.0;
+        // 占满整个窗口的对话框没有关闭按钮：再按一次打开它的快捷键关闭（见
+        // [`App::close_search_dialog`]）；「在底部显示」靠到最右端。
+        let maximized = self.search_dialog.maximized;
+        let close = if maximized {
+            Rect::new(right, bar.y, 0.0, 0.0)
+        } else {
+            button(right)
+        };
+        let dock = button(if maximized { right } else { close.x - BUTTON_GAP });
         let track_w = SEGMENT_W * 2.0 + 4.0;
         let track = Rect::new(
             dock.x - 8.0 - track_w,
